@@ -78,7 +78,8 @@ def obj(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
     return {"type": "object", "properties": props, "required": required}
 
 
-_TYPES = {"string": str, "number": (int, float), "integer": int, "boolean": bool, "array": list, "object": dict}
+_TYPES: dict[str, type | tuple[type, ...]] = {"string": str, "number": (int, float), "integer": int, "boolean": bool,
+                                              "array": list, "object": dict}
 
 
 def validate_args(schema: dict[str, Any], args: Any) -> list[str]:
@@ -106,7 +107,7 @@ def validate_args(schema: dict[str, Any], args: Any) -> list[str]:
                 errs.append(f"'{k}' must be >= {p['minimum']}")
             if "maximum" in p and v > p["maximum"]:
                 errs.append(f"'{k}' must be <= {p['maximum']}")
-        if p.get("type") == "array" and "items" in p and p["items"].get("type") == "object":
+        if p.get("type") == "array" and isinstance(v, list) and "items" in p and p["items"].get("type") == "object":
             for i, item in enumerate(v):
                 errs += [f"{k}[{i}]: {e}" for e in validate_args(p["items"], item)]
     return errs

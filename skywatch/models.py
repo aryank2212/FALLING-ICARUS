@@ -134,7 +134,7 @@ class AcousticEvent:
 
     @property
     def top_class(self) -> str:
-        return max(self.class_probs, key=self.class_probs.get)
+        return max(self.class_probs, key=self.class_probs.__getitem__)
 
     @property
     def p_aircraft(self) -> float:

@@ -109,6 +109,7 @@ def run_loop(case_id: str, system: str, history: list[dict[str, Any]], reg: Any,
                 return finish(call.args)
             tool = reg.tools.get(call.name)
             images: list[dict[str, str]] = []
+            content: dict[str, Any]
             if tool is None:
                 content = {"error": f"unknown tool '{call.name}'. Available: {sorted(reg.tools)}"}
             else:
@@ -128,7 +129,7 @@ def run_loop(case_id: str, system: str, history: list[dict[str, Any]], reg: Any,
                         tools_used.add(tool.name)
                     except Exception as e:
                         content = {"error": f"{type(e).__name__}: {str(e)[:300]}"}
-            msg = {"role": "tool", "call_id": call.id, "name": call.name, "content": content}
+            msg: dict[str, Any] = {"role": "tool", "call_id": call.id, "name": call.name, "content": content}
             if images:
                 msg["images"] = images
             history.append(msg)

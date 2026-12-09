@@ -57,7 +57,7 @@ def _dms(v: Any, ref: str) -> float | None:
 
 def load(path: str | Path) -> tuple[Image.Image, Metadata]:
     raw = Path(path).read_bytes()
-    im = Image.open(io.BytesIO(raw))
+    im: Image.Image = Image.open(io.BytesIO(raw))
     if im.width * im.height > MAX_PIXELS:
         raise ValueError("image too large")
     exif = im.getexif()
@@ -73,11 +73,12 @@ def load(path: str | Path) -> tuple[Image.Image, Metadata]:
     g = exif.get_ifd(0x8825)
     if g:
         lat, lon = _dms(g.get(2), g.get(1, "N")), _dms(g.get(4), g.get(3, "E"))
+        hms = g.get(7)
         gps = {k: v for k, v in {
             "lat": round(lat, 6) if lat is not None else None, "lon": round(lon, 6) if lon is not None else None,
             "alt_m": round(_f(g.get(6)), 1) if g.get(6) is not None else None,
             "img_direction_deg": round(_f(g.get(17)), 1) if g.get(17) is not None else None,
-            "date_utc": g.get(29), "time_utc": ":".join(str(int(_f(x))) for x in g.get(7)) if g.get(7) else None,
+            "date_utc": g.get(29), "time_utc": ":".join(str(int(_f(x))) for x in hms) if hms else None,
         }.items() if v is not None}
     fmt = im.format or "unknown"
     im = ImageOps.exif_transpose(im).convert("RGB")
@@ -89,7 +90,7 @@ def fit(im: Image.Image, max_side: int = MODEL_MAX_SIDE) -> Image.Image:
     if s <= max_side:
         return im
     k = max_side / s
-    return im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+    return im.resize((round(im.width * k), round(im.height * k)), Image.Resampling.LANCZOS)
 
 
 def to_jpeg_b64(im: Image.Image, quality: int = 88) -> str:

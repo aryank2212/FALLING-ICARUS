@@ -74,7 +74,7 @@ AUDIOSET_MAP = {
 @lru_cache(maxsize=1)
 def _panns():
     try:
-        from panns_inference import AudioTagging, labels  # type: ignore
+        from panns_inference import AudioTagging, labels
     except ImportError as e:
         raise RuntimeError("PANNs not installed: pip install 'skywatch[audio]'") from e
     return AudioTagging(checkpoint_path=None, device="cpu"), list(labels)

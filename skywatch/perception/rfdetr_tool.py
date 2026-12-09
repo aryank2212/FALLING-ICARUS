@@ -30,8 +30,8 @@ class Detection:
 @lru_cache(maxsize=1)
 def _model():
     try:
-        from rfdetr import RFDETRBase  # type: ignore
-        from rfdetr.util.coco_classes import COCO_CLASSES  # type: ignore
+        from rfdetr import RFDETRBase
+        from rfdetr.util.coco_classes import COCO_CLASSES
     except ImportError as e:
         raise RuntimeError("RF-DETR not installed: pip install 'skywatch[vision]'") from e
     return RFDETRBase(), COCO_CLASSES
@@ -45,5 +45,6 @@ def detect(image: Any, threshold: float = 0.4) -> list[Detection]:
     for box, cid, conf in zip(det.xyxy, det.class_id, det.confidence):
         raw = classes[int(cid)] if isinstance(classes, dict) else classes[int(cid)]
         if raw in COCO_TO_SKYWATCH:
-            out.append(Detection(COCO_TO_SKYWATCH[raw], raw, round(float(conf), 3), tuple(float(v) for v in box), "rf-detr-base"))
+            x0, y0, x1, y1 = (float(v) for v in box)
+            out.append(Detection(COCO_TO_SKYWATCH[raw], raw, round(float(conf), 3), (x0, y0, x1, y1), "rf-detr-base"))
     return out

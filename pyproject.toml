@@ -20,7 +20,7 @@ dependencies = [
 audio = ["torch", "panns-inference", "soundfile"]
 vision = ["torch", "rfdetr", "transformers", "pillow"]
 provenance = ["c2pa-python>=0.39"]   # cryptographic validation of C2PA content credentials
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=2.4"]
 
 [project.scripts]
 skywatch = "skywatch.cli:main"
@@ -38,6 +38,22 @@ include = ["skywatch*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.mypy]
+# `mypy` with no arguments checks the whole package with these settings (CI job "typecheck").
+files = ["skywatch"]
+python_version = "3.11"
+check_untyped_defs = true
+strict_equality = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_unused_configs = true
+
+[[tool.mypy.overrides]]
+# Optional heavy backends (extras: audio, vision, provenance). They are imported lazily inside
+# functions and are not installed in CI, so there are no stubs to check those call sites against.
+module = ["torch.*", "transformers.*", "rfdetr.*", "panns_inference.*", "c2pa.*"]
+ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 130

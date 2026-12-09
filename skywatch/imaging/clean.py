@@ -17,6 +17,7 @@ import hashlib
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from typing import IO
 
 import numpy as np
 from PIL import Image, ImageFilter, ImageOps
@@ -86,8 +87,8 @@ def blur_boxes(im: Image.Image, boxes: list[tuple[int, int, int, int]], pad: flo
         if bx[2] - bx[0] < 2 or bx[3] - bx[1] < 2:
             continue
         region = out.crop(bx)
-        small = region.resize((max(1, region.width // 12), max(1, region.height // 12)), Image.BILINEAR)
-        region = small.resize(region.size, Image.NEAREST).filter(ImageFilter.GaussianBlur(max(2, region.width // 10)))
+        small = region.resize((max(1, region.width // 12), max(1, region.height // 12)), Image.Resampling.BILINEAR)
+        region = small.resize(region.size, Image.Resampling.NEAREST).filter(ImageFilter.GaussianBlur(max(2, region.width // 10)))
         out.paste(region, bx)
     return out
 
@@ -136,11 +137,11 @@ def select(im: Image.Image, x0: float, y0: float, x1: float, y1: float, max_side
     crop = im.crop(box)
     k = min(max_side / max(crop.size), max_zoom)
     if k != 1:
-        crop = crop.resize((max(1, round(crop.width * k)), max(1, round(crop.height * k))), Image.LANCZOS)
+        crop = crop.resize((max(1, round(crop.width * k)), max(1, round(crop.height * k))), Image.Resampling.LANCZOS)
     return crop, box
 
 
-def save_export(result: PrivacyResult, path: str | Path, raw_gps_ifd: dict | None = None, keep_gps: bool = False,
+def save_export(result: PrivacyResult, path: str | Path | IO[bytes], raw_gps_ifd: dict | None = None, keep_gps: bool = False,
                 quality: int = 92) -> bool:
     """Write a privacy-cleaned image. Only GPS is ever re-attached, and only on request."""
     if keep_gps and raw_gps_ifd:

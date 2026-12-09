@@ -124,7 +124,7 @@ def classify_status(codes: list[str]) -> tuple[bool, bool]:
 
 def _try_validate(path: Path, p: Provenance) -> None:
     try:
-        import c2pa  # type: ignore  # optional dependency
+        import c2pa  # optional dependency
     except ImportError:
         p.notes.append("C2PA manifest detected but NOT cryptographically validated (pip install c2pa-python to validate)")
         return

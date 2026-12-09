@@ -7,7 +7,7 @@ import datetime as dt
 import math
 
 
-def solar_position(lat: float, lon: float, when: dt.datetime) -> dict[str, float]:
+def solar_position(lat: float, lon: float, when: dt.datetime) -> dict[str, float | bool | None]:
     if when.tzinfo is None:
         raise ValueError("time must be timezone-aware (use UTC)")
     t = when.astimezone(dt.UTC)

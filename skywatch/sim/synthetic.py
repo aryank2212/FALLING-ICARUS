@@ -187,9 +187,10 @@ def generate(seed: int = 7, n_adsb: int = 45, n_drones: int = 6, n_dark_heli: in
             # accuracy here falls from ~0.8 overhead to ~0.2 at the edge of audibility,
             # and confusion mass goes mostly to the other aircraft classes.
             acc = 0.2 + 0.6 * closeness + rng.uniform(-0.12, 0.12)
-            confuse = {"jet": {"prop": 5, "helicopter": 2, "wind": 2}, "prop": {"jet": 4, "helicopter": 3, "drone": 1.5, "road": 2},
-                       "helicopter": {"prop": 4, "jet": 2, "road": 1.5}, "drone": {"prop": 3, "bird": 2, "helicopter": 1}}[cls]
-            probs = _class_probs(rng, cls, max(0.12, min(acc, 0.92)), confuse)
+            confusers: dict[str, dict[str, float]] = {
+                "jet": {"prop": 5, "helicopter": 2, "wind": 2}, "prop": {"jet": 4, "helicopter": 3, "drone": 1.5, "road": 2},
+                "helicopter": {"prop": 4, "jet": 2, "road": 1.5}, "drone": {"prop": 3, "bird": 2, "helicopter": 1}}
+            probs = _class_probs(rng, cls, max(0.12, min(acc, 0.92)), confusers[cls])
             snr = round(max(3.0, 35 - 20 * math.log10(max(r, 50) / 100)), 1)
             brg = None
             if st.has_bearing:
@@ -200,14 +201,14 @@ def generate(seed: int = 7, n_adsb: int = 45, n_drones: int = 6, n_dark_heli: in
                                         round(rng.uniform(8, 40), 1), brg, 15.0, None, truth))
 
     for tr in tracks:
-        cls = getattr(tr, "category_truth", None)
-        if cls:
-            emit(tr, cls, f"adsb:{tr.icao24}:{cls}")
+        truth_cls = getattr(tr, "category_truth", None)
+        if truth_cls:
+            emit(tr, truth_cls, f"adsb:{tr.icao24}:{truth_cls}")
     for tr in hidden:
         cls = tr.category_truth  # type: ignore[attr-defined]
         emit(tr, cls, f"unknown:{cls}:{tr.icao24}")
 
-    noise_conf = {"bird": {"drone": 4, "prop": 1.5}, "wind": {"jet": 4, "prop": 1.5}, "road": {"prop": 3, "helicopter": 2, "jet": 2}}
+    noise_conf: dict[str, dict[str, float]] = {"bird": {"drone": 4, "prop": 1.5}, "wind": {"jet": 4, "prop": 1.5}, "road": {"prop": 3, "helicopter": 2, "jet": 2}}
     for _ in range(n_noise):
         st = rng.choice(stations)
         kind = rng.choice(["bird", "wind", "road"])

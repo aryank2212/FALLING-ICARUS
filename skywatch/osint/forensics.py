@@ -61,7 +61,7 @@ def jpeg_quality(path: str | Path) -> tuple[int | None, bool | None, float | Non
         return None, None, None
     # Pillow returns the table in natural order; compare with each standard quality's table.
     errs = {qq: float(np.mean(np.abs(ijg_table(qq) - table))) for qq in range(1, 101)}
-    best = min(errs, key=errs.get)
+    best = min(errs, key=errs.__getitem__)
     return best, errs[best] < 0.5, round(errs[best], 3)
 
 
@@ -73,7 +73,7 @@ def _blocks(a: np.ndarray, size: int) -> np.ndarray:
 def _heat(blockmap: np.ndarray, size: tuple[int, int]) -> Image.Image:
     v = blockmap / (np.percentile(blockmap, 99) + 1e-9)
     rgb = np.stack([np.clip(v * 255, 0, 255), np.clip(v * 120, 0, 255), np.clip((1 - v) * 90, 0, 255)], axis=-1).astype(np.uint8)
-    return Image.fromarray(rgb).resize(size, Image.NEAREST)
+    return Image.fromarray(rgb).resize(size, Image.Resampling.NEAREST)
 
 
 def _outliers(blockmap: np.ndarray, k: float = 3.5) -> tuple[float, np.ndarray]:

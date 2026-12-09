@@ -307,15 +307,19 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
             raise HTTPException(400, "expected a JSON object")
         return b
 
-    def _text(b: dict[str, Any], key: str, max_len: int, required: bool = True) -> str | None:
+    def _opt_text(b: dict[str, Any], key: str, max_len: int) -> str | None:
         v = b.get(key)
         if v is None or (isinstance(v, str) and not v.strip()):
-            if required:
-                raise HTTPException(400, f"'{key}' is required")
             return None
         if not isinstance(v, str) or len(v) > max_len:
             raise HTTPException(400, f"'{key}' must be a string of at most {max_len} characters")
         return v.strip()
+
+    def _text(b: dict[str, Any], key: str, max_len: int) -> str:
+        v = _opt_text(b, key, max_len)
+        if v is None:
+            raise HTTPException(400, f"'{key}' is required")
+        return v
 
     def _save_media(b64: str) -> Path:
         import base64
@@ -370,7 +374,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
         from ..osint.archive import archive_report
         b = await _body(req, 10_000)
         try:
-            rep = await run_in_threadpool(archive_report, _text(b, "url", 2000), None, _text(b, "when", 14, required=False))
+            rep = await run_in_threadpool(archive_report, _text(b, "url", 2000), None, _opt_text(b, "when", 14))
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
         return rep.to_dict()
@@ -389,7 +393,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
             fx = await run_in_threadpool(analyze_forensics, path, out)
         except Exception as e:  # noqa: BLE001 - malformed images raise many PIL error types
             raise HTTPException(400, f"cannot analyse image: {type(e).__name__}") from e
-        d = {"provenance": prov.to_dict(), "forensics": fx.to_dict()}
+        d: dict[str, Any] = {"provenance": prov.to_dict(), "forensics": fx.to_dict()}
         d["artifact_urls"] = _artifact_urls(list(fx.artifacts.values()))
         return d
 
@@ -401,8 +405,8 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
         b = await _body(req)
         url = _text(b, "url", 2000)
         media = [_save_media(b["image_b64"])] if isinstance(b.get("image_b64"), str) and b["image_b64"] else []
-        rep = await run_in_threadpool(verify_post, url, media, _text(b, "claimed_time", 40, required=False),
-                                      _text(b, "claimed_place", 200, required=False), None, verify_dir)
+        rep = await run_in_threadpool(verify_post, url, media, _opt_text(b, "claimed_time", 40),
+                                      _opt_text(b, "claimed_place", 200), None, verify_dir)
         d = rep.to_dict()
         d["artifact_urls"] = _artifact_urls([a for m in rep.media for a in (m.get("forensics") or {}).get("artifacts", {}).values()])
         return d

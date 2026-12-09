@@ -339,7 +339,8 @@ class ScriptedPhotoBrain(Brain):
             n, a = plan[len(calls)]
             return BrainTurn(None, [ToolCall(f"p{len(calls)}", n, a)])
         src = {m["name"]: m["content"].get("source_id") for m in history if m["role"] == "tool"}
-        first_src = re.search(r"\b(S\d+)\b", history[0]["text"]).group(1)
+        img_ref = re.search(r"\b(S\d+)\b", history[0]["text"])
+        first_src = img_ref.group(1) if img_ref else src["image_metadata"]
         md = done["image_metadata"].get("data", {})
         gps = md.get("gps", {})
         claims = [{"text": f"Image is {md.get('width')}x{md.get('height')} {md.get('format')}; EXIF: "
