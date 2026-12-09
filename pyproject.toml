@@ -33,7 +33,7 @@ build-backend = "setuptools.build_meta"
 include = ["skywatch*"]
 
 [tool.setuptools.package-data]
-"skywatch.dashboard" = ["static/*"]
+"skywatch.dashboard" = ["static/*", "static/ext/*"]
 "skywatch" = ["data/models/*.onnx"]
 
 [tool.pytest.ini_options]

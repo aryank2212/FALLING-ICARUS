@@ -102,3 +102,10 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 50. ⬜ GNSS interference time-series and export
 51. ⬜ Live-mode auto-investigation queue with budget (L9)
 52. ⬜ Face-blur recall: flipped-profile pass and person-region option (L12)
+
+### Extras (beyond the 52 plans)
+53. ✅ Honest brain naming: reports never claim a model that did not answer
+54. ✅ Extension architecture: CLI, API and UI plugins so parallel work does not collide
+55. ✅ Browser smoke test in CI (hermetic; fails on any page or console error)
+56. ⬜ Agent verification case: the investigation agent uses the domain, link, archive and post tools
+

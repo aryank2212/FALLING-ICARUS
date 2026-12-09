@@ -415,6 +415,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--trust", action="append", help="base64 public key you trust (repeatable)")
     p.set_defaults(fn=cmd_verify_report)
 
+    from .commands import register_all
+    register_all(sub)  # CLI plugins: skywatch/commands/*.py
+
     a = ap.parse_args(argv)
     if a.cmd == "serve" and a.live and (a.lat is None or a.lon is None):
         ap.error("--live needs --lat and --lon")

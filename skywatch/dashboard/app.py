@@ -443,4 +443,9 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
             return {"accepted": True, "event_id": ev.event_id, "status": r.status, "confidence": r.confidence,
                     "acoustic_class": r.acoustic_class, "icao24": r.icao24}
 
+    from fastapi.staticfiles import StaticFiles
+
+    from .routes import RouteContext, register_all
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")  # UI extensions live in static/ext/
+    register_all(app, RouteContext(state, brain_kind, state.data_dir, lambda i: _incident(state, i), _is_image))
     return app

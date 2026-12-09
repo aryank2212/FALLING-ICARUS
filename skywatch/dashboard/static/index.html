@@ -179,14 +179,52 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 18,
   className: "dark-tiles" }).addTo(map);
 const layers = { tracks: L.layerGroup().addTo(map), events: L.layerGroup().addTo(map),
-  stations: L.layerGroup().addTo(map), inc: L.layerGroup().addTo(map), gnss: L.layerGroup().addTo(map) };
+  stations: L.layerGroup().addTo(map), inc: L.layerGroup().addTo(map), gnss: L.layerGroup().addTo(map),
+  ext: L.layerGroup().addTo(map) };  // cleared every redraw; extensions draw here via SKY.onDraw
 L.control.layers(null, { "ADS-B tracks": layers.tracks, "Acoustic events": layers.events, "Sensor nodes": layers.stations,
   "Incidents": layers.inc, "GNSS integrity": layers.gnss }, { collapsed: true }).addTo(map);
 
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
-  document.querySelectorAll("nav button, .pane").forEach(x => x.classList.remove("on"));
-  b.classList.add("on"); $("#" + b.dataset.pane).classList.add("on");
-});
+function wireTab(b) {
+  b.onclick = () => {
+    document.querySelectorAll("nav button, .pane").forEach(x => x.classList.remove("on"));
+    b.classList.add("on"); $("#" + b.dataset.pane).classList.add("on");
+  };
+}
+document.querySelectorAll("nav button").forEach(wireTab);
+
+// ------------------------------------------------------------------ extension API (see static/ext/README.md)
+function runHooks(list, arg) { for (const fn of list) { try { fn(arg); } catch (e) { console.error("extension hook failed:", e); } } }
+window.SKY = {
+  version: 1, map, L, esc, fmtT, fmtP,
+  // wrappers, not direct references: `post` is a const defined further down (temporal dead zone)
+  api: (...args) => api(...args), post: (...args) => post(...args),
+  getState: () => S, reload: () => load(),
+  _state: [], _draw: [], _reportActions: [],
+  addTab(id, label, render) {
+    if (!/^[a-z][a-z0-9-]{1,30}$/.test(id) || document.getElementById(id)) throw new Error("bad or duplicate tab id: " + id);
+    const b = document.createElement("button");
+    b.dataset.pane = id; b.setAttribute("role", "tab"); b.textContent = label;
+    document.querySelector("nav").appendChild(b); wireTab(b);
+    const sec = document.createElement("section");
+    sec.className = "pane"; sec.id = id;
+    document.querySelector("aside").appendChild(sec);
+    render(sec);
+    return sec;
+  },
+  onState(fn) { this._state.push(fn); if (S) runHooks([fn], S); },
+  onDraw(fn) { this._draw.push(fn); if (S) draw(); },
+  addReportAction(label, fn) { this._reportActions.push({ label: String(label), fn }); },
+  showDialog(title, html) { $("#dlgTitle").textContent = title; $("#dlgBody").innerHTML = html; if (!dlg.open) dlg.showModal(); },
+};
+
+async function loadExtensions() {
+  let list = [];
+  try { list = await api("/api/ui/extensions"); } catch (_) { return; }
+  for (const src of list) {
+    if (!/^\/static\/ext\/[\w.-]+\.js$/.test(src)) continue;  // only our own static files
+    await new Promise(res => { const el = document.createElement("script"); el.src = src; el.onload = el.onerror = res; document.body.appendChild(el); });
+  }
+}
 
 async function api(path, opts) {
   const r = await fetch(path, opts);
@@ -206,6 +244,7 @@ async function load(fit) {
   $("#cM").textContent = c("matched"); $("#cU").textContent = c("unknown"); $("#cN").textContent = c("noise");
   if (fit && S.stations.length) map.fitBounds(L.latLngBounds(S.stations.map(s => [s.lat, s.lon])).pad(1.6));
   renderIncidents(); renderReplay(); renderIntegrity(); draw();
+  runHooks(SKY._state, S);
 }
 
 function curT() { const [a, b] = S.t_range; return a + (b - a) * $("#scrub").value / 1000; }
@@ -265,6 +304,7 @@ function draw() {
       .bindTooltip(`GNSS interference? ${c.n_aircraft_degraded}/${c.n_aircraft_total} aircraft degraded`).addTo(layers.gnss);
   }
   renderTimeline();
+  runHooks(SKY._draw, { t, window: w, map, layer: layers.ext });
 }
 
 function renderIncidents() {
@@ -353,6 +393,17 @@ function showReport(i) {
     await load(); });
   $("#dlgBody").querySelectorAll("[data-src]").forEach(b => b.onclick = () => showSource(b.dataset.src));
   $("#dlgBody").querySelectorAll("[data-ev]").forEach(b => b.onclick = () => showEvent(b.dataset.ev));
+  if (report && SKY._reportActions.length) {
+    const row = document.createElement("div");
+    row.className = "row"; row.style.margin = "12px 0";
+    SKY._reportActions.forEach(a => {
+      const b = document.createElement("button");
+      b.className = "btn"; b.textContent = a.label;
+      b.onclick = () => { try { a.fn(report, i); } catch (e) { console.error("report action failed:", e); } };
+      row.appendChild(b);
+    });
+    $("#dlgBody").appendChild(row);
+  }
 }
 
 function showSource(id) {
@@ -694,7 +745,8 @@ $("#play").onclick = () => {
   playing = setInterval(() => { const v = +$("#scrub").value + 2; $("#scrub").value = v; draw();
     if (v >= 1000) $("#play").click(); }, 120);
 };
-load(true).catch(e => { document.body.insertAdjacentHTML("beforeend", `<div class="banner" style="position:fixed;bottom:80px;left:16px">${esc(e.message)}</div>`); });
+load(true).catch(e => { document.body.insertAdjacentHTML("beforeend", `<div class="banner" style="position:fixed;bottom:80px;left:16px">${esc(e.message)}</div>`); })
+  .finally(loadExtensions);
 </script>
 </body>
 </html>
