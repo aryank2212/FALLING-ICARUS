@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..fusion.doppler import measure_ratio
 from ..models import AcousticEvent
 from ..perception.audio_classifier import classify_clip
 
@@ -59,7 +60,9 @@ def extract_events(x: np.ndarray, sr: int, node_id: str, t0: float, frame_s: flo
             clip = x[c0:c0 + int(clip_s * sr)]
             probs, used = classify_clip(clip, sr, backend)
             count += 1
-            events.append(AcousticEvent(f"{node_id}-rec-{count:04d}", node_id, round(t_peak, 2), probs,
-                                        snr_db=round(float(level[pk] - floor[pk]), 1), duration_s=round((j - i) * frame_s, 1)))
+            ev = AcousticEvent(f"{node_id}-rec-{count:04d}", node_id, round(t_peak, 2), probs,
+                               snr_db=round(float(level[pk] - floor[pk]), 1), duration_s=round((j - i) * frame_s, 1))
+            ev.doppler_ratio = measure_ratio(x, sr, pk * hop + hop // 2)   # None when there is no clear tone
+            events.append(ev)
         i = j
     return events

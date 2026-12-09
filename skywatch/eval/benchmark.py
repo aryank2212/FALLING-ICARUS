@@ -234,9 +234,36 @@ labelled real recordings (`skywatch calibration --session DIR`) before trusting 
 """
 
 
+def doppler_section(test: dict[str, Any], dop: dict[str, Any] | None) -> str:
+    if not dop:
+        return ""
+    tm, uf = test["track_matching"], test["unknown_flag"]
+    return f"""
+## Variant: Doppler-shift cue (same test set, same thresholds)
+
+When an event carries a measured pitch ratio (dominant tone before vs. after the peak; about 30% of
+synthetic events, more at high SNR, also passing cars), `use_doppler=True` adds a likelihood term
+comparing it with the ratio each candidate track's geometry predicts (`fusion/doppler.py`). Unknown
+events with a ratio also get a lower bound on source speed. **Off by default**; toggle it in Replay.
+
+| metric | default | with Doppler |
+|---|---|---|
+| Track matching precision | {tm['precision']:.3f} | {dop['track_matching']['precision']:.3f} |
+| Track matching F1 | {tm['f1']:.3f} | {dop['track_matching']['f1']:.3f} |
+| Unknown flag F1 | {uf['f1']:.3f} | {dop['unknown_flag']['f1']:.3f} |
+| Noise false-alarm rate | {test['false_alarm_rate_noise']:.3f} | {dop['false_alarm_rate_noise']:.3f} |
+| Objective | {objective(test):.4f} | {objective(dop):.4f} |
+
+Doppler removes wrong-aircraft matches. Some of those events are really noise (a car, a bird) that the
+acoustic classifier called aircraft-like; with the false match gone nothing explains them and they are
+flagged unknown, so noise false alarms rise. Same trade-off as one-to-one assignment, same default.
+"""
+
+
 def write_markdown(path: Path, best: FusionParams, table: list[dict[str, Any]], test: dict[str, Any],
                    ablation: dict[str, Any], default: dict[str, Any], no_weather: dict[str, Any] | None = None,
-                   o2o: dict[str, Any] | None = None, cal: dict[str, Any] | None = None) -> None:
+                   o2o: dict[str, Any] | None = None, cal: dict[str, Any] | None = None,
+                   dop: dict[str, Any] | None = None) -> None:
     tm, uf = test["track_matching"], test["unknown_flag"]
     md = f"""# Evaluation report
 
@@ -294,7 +321,7 @@ Outcome counts (truth -> decision): `{json.dumps(test['counts'])}`
 | Track matching F1 | {tm['f1']:.3f} | {ablation['track_matching']['f1']:.3f} |
 | Unknown flag F1 | {uf['f1']:.3f} | {ablation['unknown_flag']['f1']:.3f} |
 | ADS-B wrongly flagged unknown | {test['adsb_flagged_unknown_rate']:.3f} | {ablation['adsb_flagged_unknown_rate']:.3f} |
-{weather_section(test, no_weather)}{one_to_one_section(test, o2o)}{calibration_section(cal)}
+{weather_section(test, no_weather)}{one_to_one_section(test, o2o)}{doppler_section(test, dop)}{calibration_section(cal)}
 ## Untuned defaults (same test set)
 
 | metric | tuned | defaults |
@@ -389,10 +416,11 @@ def main(argv: list[str] | None = None) -> int:
     no_weather = run_test(TEST_SEEDS, best, with_agent=False, use_weather=False)
     o2o = run_test(TEST_SEEDS, FusionParams.from_dict({**best.to_dict(), "one_to_one": True}), with_agent=False)
     cal = calibrate(best)
+    dop = run_test(TEST_SEEDS, FusionParams.from_dict({**best.to_dict(), "use_doppler": True}), with_agent=False)
     Path(a.out_md).parent.mkdir(parents=True, exist_ok=True)
-    write_markdown(Path(a.out_md), best, table, test, ablation, default, no_weather, o2o, cal)
+    write_markdown(Path(a.out_md), best, table, test, ablation, default, no_weather, o2o, cal, dop)
     Path(a.out_json).write_text(json.dumps({"best_params": {k: getattr(best, k) for k in GRID}, "test": test,
-                                            "ablation_no_sound_delay": ablation, "ablation_no_weather": no_weather, "variant_one_to_one": o2o,
+                                            "ablation_no_sound_delay": ablation, "ablation_no_weather": no_weather, "variant_one_to_one": o2o, "variant_doppler": dop,
                                             "calibration": {k: v for k, v in cal.items() if k != "curve"}, "defaults": default,
                                             "dev_grid_top10": table[:10]}, indent=2))
     print(f"track F1 {test['track_matching']['f1']}  unknown F1 {test['unknown_flag']['f1']}  "

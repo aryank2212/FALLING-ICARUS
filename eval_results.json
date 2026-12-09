@@ -117,10 +117,10 @@
       "flagged": 55,
       "recall": 0.7857
     },
-    "fusion_latency_ms_per_event_mean": 11.5,
+    "fusion_latency_ms_per_event_mean": 11.42,
     "report_latency_ms_scripted": {
-      "mean": 4.9,
-      "max": 6.5,
+      "mean": 50.1,
+      "max": 75.4,
       "n": 30
     },
     "calibration": {
@@ -244,7 +244,7 @@
       "flagged": 49,
       "recall": 0.7
     },
-    "fusion_latency_ms_per_event_mean": 11.37,
+    "fusion_latency_ms_per_event_mean": 11.24,
     "calibration": {
       "nodes_calibrated": 17,
       "mean_abs_error_s": 5.315
@@ -366,7 +366,7 @@
       "flagged": 55,
       "recall": 0.7857
     },
-    "fusion_latency_ms_per_event_mean": 11.84,
+    "fusion_latency_ms_per_event_mean": 11.55,
     "calibration": {
       "nodes_calibrated": 6,
       "mean_abs_error_s": 1.299
@@ -488,7 +488,7 @@
       "flagged": 59,
       "recall": 0.8429
     },
-    "fusion_latency_ms_per_event_mean": 11.7,
+    "fusion_latency_ms_per_event_mean": 11.42,
     "calibration": {
       "nodes_calibrated": 5,
       "mean_abs_error_s": 1.563
@@ -496,6 +496,128 @@
     "gnss_spoof_detected": "10/10",
     "incidents": 126,
     "multi_station_chains": 292
+  },
+  "variant_doppler": {
+    "runs": 10,
+    "n_events": 1373,
+    "counts": {
+      "adsb->matched": 810,
+      "adsb->noise": 45,
+      "adsb->unknown": 15,
+      "noise->matched": 18,
+      "noise->noise": 339,
+      "noise->unknown": 43,
+      "unknown->matched": 30,
+      "unknown->noise": 3,
+      "unknown->unknown": 70
+    },
+    "track_matching": {
+      "precision": 0.8263,
+      "recall": 0.8149,
+      "f1": 0.8206,
+      "tp": 709,
+      "fp": 149,
+      "fn": 161
+    },
+    "unknown_flag": {
+      "precision": 0.5469,
+      "recall": 0.6796,
+      "f1": 0.6061,
+      "tp": 70,
+      "fp": 58,
+      "fn": 33
+    },
+    "false_alarm_rate_noise": 0.1075,
+    "adsb_flagged_unknown_rate": 0.0172,
+    "class_acoustic": {
+      "jet": {
+        "precision": 0.9264,
+        "recall": 0.6719,
+        "f1": 0.7789,
+        "tp": 340,
+        "fp": 27,
+        "fn": 166
+      },
+      "prop": {
+        "precision": 0.5893,
+        "recall": 0.7895,
+        "f1": 0.6748,
+        "tp": 165,
+        "fp": 115,
+        "fn": 44
+      },
+      "helicopter": {
+        "precision": 0.7682,
+        "recall": 0.8647,
+        "f1": 0.8136,
+        "tp": 179,
+        "fp": 54,
+        "fn": 28
+      },
+      "drone": {
+        "precision": 0.8421,
+        "recall": 0.9412,
+        "f1": 0.8889,
+        "tp": 48,
+        "fp": 9,
+        "fn": 3
+      },
+      "_accuracy": {
+        "value": 0.7523,
+        "n": 973
+      }
+    },
+    "class_fused": {
+      "jet": {
+        "precision": 0.934,
+        "recall": 0.8676,
+        "f1": 0.8996,
+        "tp": 439,
+        "fp": 31,
+        "fn": 67
+      },
+      "prop": {
+        "precision": 0.819,
+        "recall": 0.9091,
+        "f1": 0.8617,
+        "tp": 190,
+        "fp": 42,
+        "fn": 19
+      },
+      "helicopter": {
+        "precision": 0.9086,
+        "recall": 0.8647,
+        "f1": 0.8861,
+        "tp": 179,
+        "fp": 18,
+        "fn": 28
+      },
+      "drone": {
+        "precision": 0.9756,
+        "recall": 0.7843,
+        "f1": 0.8696,
+        "tp": 40,
+        "fp": 1,
+        "fn": 11
+      },
+      "_accuracy": {
+        "value": 0.8715,
+        "n": 973
+      }
+    },
+    "hidden_objects": {
+      "heard": 70,
+      "flagged": 55,
+      "recall": 0.7857
+    },
+    "fusion_latency_ms_per_event_mean": 11.61,
+    "calibration": {
+      "nodes_calibrated": 5,
+      "mean_abs_error_s": 1.346
+    },
+    "gnss_spoof_detected": "10/10",
+    "incidents": 103,
+    "multi_station_chains": 271
   },
   "calibration": {
     "temperature": 1.0,
@@ -771,7 +893,7 @@
       "flagged": 59,
       "recall": 0.8429
     },
-    "fusion_latency_ms_per_event_mean": 11.68,
+    "fusion_latency_ms_per_event_mean": 11.39,
     "calibration": {
       "nodes_calibrated": 5,
       "mean_abs_error_s": 1.326

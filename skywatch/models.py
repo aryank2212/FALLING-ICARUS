@@ -131,6 +131,8 @@ class AcousticEvent:
     bearing_sigma_deg: float = 15.0
     image_crop_b64: str | None = None
     truth: str | None = None  # ground-truth label, only set in sim/eval data
+    doppler_ratio: float | None = None  # f_before / f_after around the peak (fusion/doppler.py), if measured
+    doppler_sigma: float = 0.02         # relative uncertainty of that ratio
 
     @property
     def top_class(self) -> str:

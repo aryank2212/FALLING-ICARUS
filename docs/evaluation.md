@@ -32,8 +32,8 @@ Selected thresholds: `null_prior=0.25`, `unknown_threshold=0.6`,
 | Spoofed ADS-B track flagged by GNSS monitor | 10/10 |
 | Nodes self-calibrated / mean abs clock error | 5 / 1.346 s |
 | Multi-station chains | 268 |
-| Fusion latency, mean per event | 11.5 ms |
-| Event to finished report (scripted brain) | 4.9 ms mean, 6.5 ms max |
+| Fusion latency, mean per event | 11.42 ms |
+| Event to finished report (scripted brain) | 50.1 ms mean, 75.4 ms max |
 
 Outcome counts (truth -> decision): `{"adsb->matched": 810, "adsb->noise": 45, "adsb->unknown": 15, "noise->matched": 23, "noise->noise": 340, "noise->unknown": 37, "unknown->matched": 33, "unknown->noise": 3, "unknown->unknown": 67}`
 
@@ -101,6 +101,25 @@ It removes many wrong-aircraft matches, but an event that loses its pass usually
 to explain it and becomes "unknown", which raises noise false alarms. The objective is a tie, and
 false alarms are what wear out an analyst, so the default stays greedy. Use one-to-one when the
 question is "which aircraft was that?" rather than "what should I look at?".
+
+## Variant: Doppler-shift cue (same test set, same thresholds)
+
+When an event carries a measured pitch ratio (dominant tone before vs. after the peak; about 30% of
+synthetic events, more at high SNR, also passing cars), `use_doppler=True` adds a likelihood term
+comparing it with the ratio each candidate track's geometry predicts (`fusion/doppler.py`). Unknown
+events with a ratio also get a lower bound on source speed. **Off by default**; toggle it in Replay.
+
+| metric | default | with Doppler |
+|---|---|---|
+| Track matching precision | 0.818 | 0.826 |
+| Track matching F1 | 0.816 | 0.821 |
+| Unknown flag F1 | 0.604 | 0.606 |
+| Noise false-alarm rate | 0.092 | 0.107 |
+| Objective | 0.5492 | 0.5492 |
+
+Doppler removes wrong-aircraft matches. Some of those events are really noise (a car, a bird) that the
+acoustic classifier called aircraft-like; with the false match gone nothing explains them and they are
+flagged unknown, so noise false alarms rise. Same trade-off as one-to-one assignment, same default.
 
 ## Posterior calibration (held-out test set)
 

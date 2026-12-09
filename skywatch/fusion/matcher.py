@@ -23,6 +23,7 @@ from typing import Any
 
 from ..geo import angle_diff_deg
 from ..models import AIRCRAFT_CLASSES, AcousticEvent, Station, Track
+from .doppler import NULL_LOG_RATIO_RANGE, ll_ratio, min_speed, predicted_ratio
 from .sound_delay import closest_approach, effective_c, emission_time
 
 
@@ -46,7 +47,8 @@ class FusionParams:
     # one track pass explains at most one event per node (fusion/assignment.py, #8)
     # temperature scaling of all log-likelihoods before normalising (eval/calibration.py, #13)
     temperature: float = 1.0
-    one_to_one: bool = False            # off by default: see docs/evaluation.md for the trade-off
+    one_to_one: bool = False
+    use_doppler: bool = False            # Doppler ratio term (fusion/doppler.py, #12); off by default, see evaluation.md            # off by default: see docs/evaluation.md for the trade-off
     # range at which each class is heard 50% of the time, and logistic scale
     audible_r50_m: dict[str, float] = field(default_factory=lambda: {
         "jet": 12_000.0, "prop": 6_000.0, "helicopter": 7_000.0, "drone": 400.0})
@@ -102,6 +104,8 @@ class Candidate:
     ll_bearing: float
     log_likelihood: float
     posterior: float = 0.0
+    ll_doppler: float = 0.0
+    predicted_doppler: float | None = None
 
 
 @dataclass
@@ -170,7 +174,12 @@ def score_candidate(ev: AcousticEvent, st: Station, tr: Track, p: FusionParams) 
     if ev.bearing_deg is not None and pred_brg is not None:
         d = angle_diff_deg(ev.bearing_deg, pred_brg)
         ll_bearing = _log_norm(d, ev.bearing_sigma_deg)
-    ll = ll_time + ll_range + ll_class + ll_bearing
+    ll_dop, pred_dop = 0.0, None
+    if p.use_doppler and ev.doppler_ratio:
+        pred_dop = predicted_ratio(tr, st, cpa.t_cpa, c_path)
+        if pred_dop:
+            ll_dop = ll_ratio(ev.doppler_ratio, pred_dop, ev.doppler_sigma)
+    ll = ll_time + ll_range + ll_class + ll_bearing + ll_dop
     return Candidate(
         icao24=tr.icao24, callsign=tr.callsign, expected_class=exp_cls, dt_s=round(dt, 2),
         sigma_t_s=round(sigma_t, 2), cpa_range_m=round(cpa.range_m, 1),
@@ -178,13 +187,16 @@ def score_candidate(ev: AcousticEvent, st: Station, tr: Track, p: FusionParams) 
         emit_lat=emit_pos[0] if emit_pos else None, emit_lon=emit_pos[1] if emit_pos else None,
         predicted_bearing_deg=round(pred_brg, 1) if pred_brg is not None else None,
         ll_time=round(ll_time, 3), ll_range=round(ll_range, 3), ll_class=round(ll_class, 3),
-        ll_bearing=round(ll_bearing, 3), log_likelihood=ll)
+        ll_bearing=round(ll_bearing, 3), log_likelihood=ll, ll_doppler=round(ll_dop, 3),
+        predicted_doppler=round(pred_dop, 4) if pred_dop else None)
 
 
 def null_log_likelihood(ev: AcousticEvent, p: FusionParams) -> float:
     ll = -math.log(p.null_time_window_s) + math.log(NULL_CLASS_LIKELIHOOD)
     if ev.bearing_deg is not None:
         ll += -math.log(360.0)
+    if p.use_doppler and ev.doppler_ratio:
+        ll += -math.log(NULL_LOG_RATIO_RANGE)
     return ll
 
 
@@ -229,6 +241,8 @@ def decide(ev: AcousticEvent, cands: list[Candidate], p: FusionParams) -> MatchR
     elif p_unknown >= p.unknown_threshold or best is None:
         status, conf = "unknown", p_unknown
         notes.append("no ADS-B track explains this event well enough; queued for investigation")
+        if ev.doppler_ratio:
+            notes.append(f"Doppler ratio {ev.doppler_ratio:.3f}: source speed at least {min_speed(ev.doppler_ratio, p.c):.0f} m/s")
     else:
         status, conf = "matched", best.posterior
 

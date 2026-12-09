@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..fusion.doppler import predicted_ratio
 from ..fusion.sound_delay import effective_c
 from ..geo import bearing_deg, destination, haversine_m
 from ..models import ALL_CLASSES, AcousticEvent, Station, Track, TrackPoint
@@ -119,6 +120,7 @@ def generate(seed: int = 7, n_adsb: int = 45, n_drones: int = 6, n_dark_heli: in
     rng = random.Random(seed)
     # weather comes from its own RNG stream so it does not reshuffle the rest of the scenario
     wrng = random.Random(seed * 7919 + 1)
+    drng = random.Random(seed * 31 + 7)   # Doppler measurements, also a separate stream
     TRUE_WEATHER = {"temp_c": round(wrng.uniform(2.0, 24.0), 1), "wind_speed_mps": round(wrng.uniform(1.0, 12.0), 1),
                     "wind_from_deg": round(wrng.uniform(0, 360)), }
     stations = [
@@ -207,8 +209,15 @@ def generate(seed: int = 7, n_adsb: int = 45, n_drones: int = 6, n_dark_heli: in
                 pos = tr.position_at(t_heard - r / c_path)
                 if pos:
                     brg = round((bearing_deg(st.lat, st.lon, pos[0], pos[1]) + rng.gauss(0, 8)) % 360, 1)
-            events.append(AcousticEvent(new_id(st.node_id), st.node_id, round(t_obs, 2), probs, snr,
-                                        round(rng.uniform(8, 40), 1), brg, 15.0, None, truth))
+            ev = AcousticEvent(new_id(st.node_id), st.node_id, round(t_obs, 2), probs, snr,
+                               round(rng.uniform(8, 40), 1), brg, 15.0, None, truth)
+            # Doppler ratio: measurable when there is a clear tone, more often at high SNR (own RNG stream)
+            if drng.random() < (0.8 if snr >= 15 else 0.4 if snr >= 8 else 0.0):
+                r_true = predicted_ratio(tr, st, t_cpa, c_path)
+                if r_true:
+                    ev.doppler_ratio = round(r_true * math.exp(drng.gauss(0, 0.015)), 4)
+                    ev.doppler_sigma = 0.02
+            events.append(ev)
 
     for tr in tracks:
         truth_cls = getattr(tr, "category_truth", None)
@@ -229,6 +238,13 @@ def generate(seed: int = 7, n_adsb: int = 45, n_drones: int = 6, n_dark_heli: in
         events.append(AcousticEvent(new_id(st.node_id), st.node_id, round(t0 + rng.uniform(0, duration_s), 2),
                                     probs, round(rng.uniform(4, 20), 1), round(rng.uniform(2, 30), 1), brg, 25.0, None,
                                     f"noise:{kind}"))
+        if kind == "road" and drng.random() < 0.5:
+            # a passing car or truck: 12-33 m/s a few tens of metres away
+            v, d = drng.uniform(12, 33), drng.uniform(15, 80)
+            rr = v * v * 8.0 / math.hypot(d, v * 8.0)
+            events[-1].doppler_ratio = round((340 + rr) / (340 - rr) * math.exp(drng.gauss(0, 0.015)), 4)
+        elif kind == "bird" and drng.random() < 0.15:
+            events[-1].doppler_ratio = round(math.exp(abs(drng.gauss(0, 0.05))), 4)   # birdsong pitch varies anyway
     events.sort(key=lambda e: e.t_obs)
     for tr in tracks + hidden:
         if hasattr(tr, "category_truth"):
