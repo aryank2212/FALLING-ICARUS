@@ -1,6 +1,9 @@
 // Dashboard smoke test in a real browser. Fails on ANY page error or console error.
 // CI:    npm i playwright leaflet@1.9.4 && npx playwright install --with-deps chromium && node tests/ui/smoke.mjs
-// Local: PW_MODULE=/path/to/playwright-core/index.js CHROMIUM_PATH=/usr/bin/chromium node tests/ui/smoke.mjs
+// Local: PW_MODULE=/path/to/playwright-core/index.js CHROMIUM_PATH=/usr/bin/chromium \
+//          LEAFLET_DIR=/path/to/node_modules/leaflet/dist/ node tests/ui/smoke.mjs
+// (install npm packages in a scratch folder with its own package.json; npm otherwise walks up to a
+//  parent project, e.g. your home directory)
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
@@ -18,17 +21,22 @@ page.on("console", m => { if (m.type() === "error") errors.push(`console: ${m.te
 // Hermetic: never hit OpenStreetMap's tile servers from CI; serve Leaflet from node_modules when available.
 const PNG_1x1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
 await page.route("**/tile.openstreetmap.org/**", r => r.fulfill({ status: 200, contentType: "image/png", body: PNG_1x1 }));
-let leafletDir = null;
-try {
-  leafletDir = require.resolve("leaflet/dist/leaflet.js").replace(/leaflet\.js$/, "");
-} catch {
-  leafletDir = null; // not installed locally: fall back to the CDN
+let leafletDir = process.env.LEAFLET_DIR ? process.env.LEAFLET_DIR.replace(/\/?$/, "/") : null;
+if (!leafletDir) {
+  try {
+    leafletDir = require.resolve("leaflet/dist/leaflet.js").replace(/leaflet\.js$/, "");
+  } catch {
+    leafletDir = null; // not installed: fall back to the CDN
+  }
 }
 if (leafletDir && existsSync(leafletDir)) {
   await page.route("https://unpkg.com/leaflet@1.9.4/dist/**", r => {
-    const f = new URL(r.request().url()).pathname.split("/").pop();
-    const type = f.endsWith(".css") ? "text/css" : f.endsWith(".js") ? "application/javascript" : "image/png";
-    r.fulfill({ status: 200, contentType: type, body: readFileSync(leafletDir + f) });
+    // keep the path under dist/ (the CSS loads images/layers.png etc. from a subfolder)
+    const rel = new URL(r.request().url()).pathname.split("/dist/")[1] || "";
+    const file = leafletDir + rel;
+    if (!rel || rel.includes("..") || !existsSync(file)) return r.continue();
+    const type = rel.endsWith(".css") ? "text/css" : rel.endsWith(".js") ? "application/javascript" : "image/png";
+    return r.fulfill({ status: 200, contentType: type, body: readFileSync(file) });
   });
 }
 
@@ -50,9 +58,16 @@ for (const tab of ["timeline", "replay", "integrity", "photo", "verify", "incide
 await page.click("[data-inc]");
 await page.waitForSelector("#dlgBody h3", { timeout: 10000 });
 check(await page.$eval("#dlgBody", el => el.textContent.includes("Events")), "incident dialog renders");
+const investigated = page.waitForResponse(r => r.url().includes("/api/investigate/") && r.request().method() === "POST", { timeout: 60000 });
+const refreshed = page.waitForResponse(r => r.url().endsWith("/api/state"), { timeout: 60000 });
 await page.click("#inv");
-await page.waitForSelector("text=Agent report", { timeout: 30000 });
-await page.waitForSelector('#dlgBody p[title^="Ed25519"]', { timeout: 10000 });
+check((await investigated).ok(), "investigation request succeeds");
+await refreshed; // the UI reloads state after an investigation, then re-renders the open dialog
+await page.waitForFunction(() => {
+  const p = document.querySelector('#dlgBody p[title^="Ed25519"]');
+  const b = document.querySelector("#inv");
+  return p && b && !b.disabled && b.textContent.includes("Re-run");
+}, null, { timeout: 15000 });
 check((await page.textContent('#dlgBody p[title^="Ed25519"]')).includes("evidence chain intact"), "report is signed and chain intact");
 await page.click("dialog .hd button");
 

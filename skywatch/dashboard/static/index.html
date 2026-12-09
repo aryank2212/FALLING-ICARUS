@@ -385,8 +385,19 @@ function showReport(i) {
   $("#dlgBody").innerHTML = h;
   if (!dlg.open) dlg.showModal();
   $("#inv").onclick = async () => { $("#inv").disabled = true; $("#inv").textContent = "Investigating…";
-    try { report = await post(`/api/investigate/${encodeURIComponent(i.incident_id)}`); report._integrity = await loadIntegrity(i.incident_id); await load(); showReport(S.incidents.find(x => x.incident_id === i.incident_id) || i); }
-    catch (e) { $("#fbmsg").textContent = "Agent error: " + e.message; $("#inv").disabled = false; } };
+    try {
+      const fresh = await post(`/api/investigate/${encodeURIComponent(i.incident_id)}`);
+      fresh._integrity = await loadIntegrity(i.incident_id);
+      await load();
+      // Only show it if the analyst is still looking at THIS incident: never reopen a closed dialog,
+      // and never attach this report to a different incident opened in the meantime.
+      if (dlg.open && selInc === i.incident_id) { report = fresh; showReport(S.incidents.find(x => x.incident_id === i.incident_id) || i); }
+    }
+    catch (e) {
+      if (dlg.open && selInc === i.incident_id && $("#fbmsg") && $("#inv")) {
+        $("#fbmsg").textContent = "Agent error: " + e.message; $("#inv").disabled = false; $("#inv").textContent = "Retry investigation";
+      }
+    } };
   $("#dlgBody").querySelectorAll("[data-v]").forEach(b => b.onclick = async () => {
     await post("/api/feedback", { incident_id: i.incident_id, verdict: b.dataset.v, note: $("#note").value });
     $("#fbmsg").textContent = `Logged: ${b.dataset.v}. Feedback informs threshold suggestions; it never changes thresholds by itself.`;
