@@ -58,8 +58,8 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 ### Simulation and evaluation
 15. ⬜ Synthetic audio renderer: Doppler, spreading, ISO 9613 absorption, noise beds (L3)
 16. ⬜ Classifier training pipeline (embedding plus linear probe) (L3)
-17. ⬜ Real-data capture and labelling CLI (L2)
-18. ⬜ Dataset card and session loaders (L2)
+17. ✅ Real-data capture and labelling CLI (L2)
+18. ✅ Dataset card and session loaders (L2)
 19. ⬜ Incident-agent benchmark with simulated ground truth (L10)
 20. ✅ Benchmark regression gate in CI (L1)
 21. ⬜ Brain leaderboard: accuracy, latency, cost (L10)
