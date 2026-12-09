@@ -1,0 +1,97 @@
+"""End-to-end fusion pipeline: events + tracks -> matches, chains, incidents."""
+
+from __future__ import annotations
+
+import copy
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+from .fusion.anomaly import Incident, build_incidents
+from .fusion.calibration import NodeCalibration, estimate_offsets
+from .fusion.chaining import Chain, build_chains
+from .fusion.gnss import GnssReport, InterferenceCell, check_track, interference_map
+from .fusion.matcher import Candidate, FusionParams, MatchResult, decide, score_event
+from .models import AcousticEvent, Station, Track
+
+
+@dataclass
+class FusionOutput:
+    params: FusionParams
+    stations: list[Station]
+    results: list[MatchResult]
+    chains: list[Chain]
+    incidents: list[Incident]
+    calibration: dict[str, NodeCalibration]
+    gnss: list[GnssReport]
+    interference: list[InterferenceCell]
+    latency_ms: dict[str, float] = field(default_factory=dict)
+    scored: dict[str, tuple[AcousticEvent, list[Candidate]]] = field(default_factory=dict, repr=False)
+
+    def result_for(self, event_id: str) -> MatchResult | None:
+        return next((r for r in self.results if r.event_id == event_id), None)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "params": self.params.to_dict(),
+            "stations": [s.to_dict() for s in self.stations],
+            "results": [r.to_dict() for r in self.results],
+            "chains": [c.to_dict() for c in self.chains],
+            "incidents": [i.to_dict() for i in self.incidents],
+            "calibration": {k: v.to_dict() for k, v in self.calibration.items()},
+            "gnss": [g.to_dict() for g in self.gnss if g.flags],
+            "interference": [c.__dict__ for c in self.interference],
+            "latency_ms": self.latency_ms,
+        }
+
+
+def _match_all(events: list[AcousticEvent], stations: dict[str, Station], tracks: list[Track],
+               p: FusionParams) -> tuple[list[MatchResult], list[float], dict[str, tuple[AcousticEvent, list[Candidate]]]]:
+    out, lat, scored = [], [], {}
+    for ev in events:
+        st = stations.get(ev.node_id)
+        if st is None:
+            continue
+        t = time.perf_counter()
+        cands = score_event(ev, st, tracks, p)
+        out.append(decide(ev, cands, p))
+        lat.append((time.perf_counter() - t) * 1000)
+        scored[ev.event_id] = (ev, cands)
+    return out, lat, scored
+
+
+def redecide(scored: dict[str, tuple[AcousticEvent, list[Candidate]]], p: FusionParams) -> list[MatchResult]:
+    """Re-run only the decision stage with new thresholds/priors (no geometry)."""
+    return [decide(ev, cands, p) for ev, cands in scored.values()]
+
+
+def run_fusion(stations: list[Station], tracks: list[Track], events: list[AcousticEvent],
+               params: FusionParams | None = None, calibrate: bool = True,
+               calibration_rounds: int = 2) -> FusionOutput:
+    p = params or FusionParams()
+    stations = copy.deepcopy(stations)
+    st_map = {s.node_id: s for s in stations}
+    calib: dict[str, NodeCalibration] = {}
+
+    results, lat, scored = _match_all(events, st_map, tracks, p)
+    if calibrate:
+        for _ in range(calibration_rounds):
+            new = estimate_offsets(results)
+            if not new:
+                break
+            for node, c in new.items():
+                st_map[node].clock_offset_s = round(st_map[node].clock_offset_s + c.clock_offset_s, 3)
+                calib[node] = NodeCalibration(node, c.n_passes, st_map[node].clock_offset_s, c.std_error_s, c.residual_spread_s)
+            results, lat, scored = _match_all(events, st_map, tracks, p)
+
+    ev_map = {e.event_id: e for e in events}
+    tr_map = {t.icao24: t for t in tracks}
+    window = (min(e.t_obs for e in events), max(e.t_obs for e in events)) if events else None
+    chains = build_chains(results, tr_map, stations, p, window)
+    incidents = build_incidents(results, ev_map, st_map)
+    gnss = [check_track(t) for t in tracks]
+    interference = interference_map(tracks)
+    lat_sorted = sorted(lat) or [0.0]
+    latency = {"per_event_mean": round(sum(lat_sorted) / len(lat_sorted), 3),
+               "per_event_p95": round(lat_sorted[int(0.95 * (len(lat_sorted) - 1))], 3)}
+    return FusionOutput(p, stations, results, chains, incidents, calib, gnss, interference, latency, scored)

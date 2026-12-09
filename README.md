@@ -1,0 +1,176 @@
+# SKYWATCH · project FALLING-ICARUS
+
+**Unidentified event triage for the sky, from free data and cheap sensors.**
+
+SKYWATCH fuses public ADS-B data with acoustic sensor nodes (a phone, an ESP32
+with a mic, or a recording) to work out *which aircraft you just heard*. Anything
+aircraft-like that no transponder explains is flagged as an **unidentified event**.
+An AI agent then investigates it and writes a sourced, confidence-scored report for
+a human to confirm or reject.
+
+> Passive and observational only. It detects, identifies, tracks and reports. It never
+> directs, pursues, jams or engages anything. Aircraft and infrastructure only, never
+> people. A human reviews every conclusion.
+
+```bash
+uv venv && uv pip install -e ".[dev]"       # or: python -m venv .venv && pip install -e ".[dev]"
+skywatch demo                                # no hardware, no API keys
+# open http://127.0.0.1:8000
+```
+
+The demo generates a synthetic hour over three nodes (≈45 ADS-B aircraft, hidden drones,
+a transponder-off helicopter, birds, wind, road noise, a spoofed track), runs fusion,
+investigates the top incidents with the offline agent, and serves the dashboard.
+
+![dashboard](docs/media/dashboard.png)
+
+Demo walkthrough (40 s): [`docs/media/demo.mp4`](docs/media/demo.mp4)
+
+## Results (held-out synthetic benchmark)
+
+| | |
+|---|---|
+| Track matching precision / recall | **0.82 / 0.82** |
+| Unidentified-event flag precision / recall | **0.56 / 0.65** |
+| Hidden objects (drones, dark helicopters) surfaced | **55 / 70** |
+| Noise (bird / wind / road) false-alarm rate | **9.2 %** |
+| Aircraft class accuracy: acoustics alone → after ADS-B fusion | **0.75 → 0.87** |
+| Track-matching F1 with vs. without sound-delay correction | **0.82 vs 0.67** |
+| Spoofed ADS-B tracks caught by GNSS monitor | **10 / 10** |
+| Fusion latency per event · event→report (offline agent) | **~11 ms · ~4 ms** |
+
+Thresholds are tuned on dev seeds and reported on 10 separate held-out seeds. **These are
+synthetic numbers.** The generator deliberately disagrees with the matcher's assumptions,
+but it is still a model. Read [docs/evaluation.md](docs/evaluation.md) for the full
+protocol, per-class tables and ablations, and [docs/limitations.md](docs/limitations.md)
+before trusting any of it. Reproduce with `skywatch eval`.
+
+## How it works
+
+```mermaid
+flowchart LR
+  ADSB[ADS-B<br/>adsb.lol · airplanes.live · OpenSky] --> F
+  NODE[Phone / ESP32 / WAV<br/>signed events] --> CLS[Audio class<br/>PANNs or heuristic] --> F
+  F[Fusion<br/>sound-delay back-correction<br/>probabilistic match vs. null] --> M[matched]
+  F --> N[noise]
+  F --> U[unidentified] --> TRI[Triage<br/>multi-node corroboration] --> AG
+  AG[Agent<br/>Gemini · local Qwen · scripted] <--> TOOLS[read-only tools<br/>ADS-B history · registry · weather<br/>OSM · GNSS plausibility · node health]
+  AG --> REP[Report<br/>every claim cited] --> HUMAN[Analyst<br/>confirm · reject · annotate]
+  ADSB --> GNSS[GNSS spoofing /<br/>jamming monitor] --> HUMAN
+```
+
+1. **Sound-delay back-correction.** You hear a jet at 10 km about 29 s late, by which time it has
+   moved about 7 km. SKYWATCH solves `t_emit + R(t_emit)/c = t_obs` against each ADS-B track, predicts
+   when its loudness peak should arrive, and compares bearings with where the aircraft *was*.
+2. **Probabilistic matching.** Timing, audibility at range, acoustic class vs. ADS-B emitter
+   category, and bearing each contribute a log-likelihood. A "no ADS-B source" hypothesis
+   competes with every track. Every decision carries its full evidence breakdown.
+3. **Chaining and self-calibration.** A match at node A predicts arrival at node B. Confident
+   matches estimate each node's clock offset, applied only when statistically significant.
+4. **Unidentified event triage.** Unexplained aircraft-like events become incidents. Detections at
+   different nodes that one physically plausible source could explain corroborate each other.
+5. **Investigation agent.** Plan, collect, analyse, seek disconfirming evidence, grade sources, report.
+   The loop enforces the rules in code: tool allowlist, schema-validated arguments, untrusted-data
+   envelopes, and a claim graph that drops any claim without a logged source. The agent has to rule
+   out or leave open at least one alternative.
+6. **Human in the loop.** The dashboard shows the map, tracks, events (with lines to the
+   back-corrected emission point), the incident queue, reports with clickable sources, and
+   replay with different parameters. Confirm, reject and annotate are logged and feed threshold
+   *suggestions*, never automatic changes.
+
+More: [docs/architecture.md](docs/architecture.md).
+
+## Using real data
+
+```bash
+cp .env.example .env                     # optional keys; never commit .env
+
+# 1. Live dashboard: ADS-B around you + your phone as a sensor node
+skywatch serve --live --lat 52.05 --lon 5.15 --host 0.0.0.0 --ssl-cert cert.pem --ssl-key key.pem
+#    open https://<laptop-ip>:8000/node on your phone (mic access needs HTTPS)
+#    and enter the node key from SKYWATCH_NODE_KEYS
+
+# 2. Record ground truth and evaluate on your own passes
+skywatch record-adsb --lat 52.05 --lon 5.15 --minutes 60 --out data/runtime/s1/adsb.jsonl
+skywatch extract-audio rec.wav --node phone-1 --t0 1765000000 --out data/runtime/s1/events.jsonl
+#    add stations.json, label events with a "truth" field, then:
+skywatch eval-real --session data/runtime/s1
+
+# 3. Swap the brain
+SKYWATCH_BRAIN=gemini GEMINI_API_KEY=... skywatch investigate --online   # model chain: GEMINI_MODEL
+SKYWATCH_BRAIN=ollama OLLAMA_MODEL=qwen2.5:7b skywatch investigate
+```
+
+Self-signed cert for the phone node: `openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 30 -subj /CN=skywatch`.
+
+Optional heavy backends: `pip install -e ".[audio]"` (PANNs) and `".[vision]"` (RF-DETR, Grounding DINO).
+
+## Photo OSINT: find where an open-source image was taken
+
+```bash
+skywatch photo street.jpg --text "caption or post text"      # vision brain (Gemini) geolocates it
+skywatch clean street.jpg --region 0.6,0.1,0.9,0.3            # shareable copy: metadata stripped, faces + region blurred
+skywatch clean sign.jpg --enhance text                        # make faint text readable
+```
+
+The agent gets an **image selection tool** (crop and zoom into signs, text and landmarks, optionally
+enhanced) and an **image cleaner** (text / low-light / denoise enhancement for reading, or privacy
+mode, which writes a copy with all metadata removed and faces plus chosen regions blurred). It also
+gets OSM geocoding, named-feature search around a candidate, sun position and historical weather.
+It works through the same cited, graded, human-reviewed report contract as incidents, and adds a
+location estimate with an honest radius.
+
+In the dashboard's **Photo** tab you can upload an image, add a caption, and switch four settings
+(saved in the browser, recorded in every report):
+
+| toggle | on (default) | off |
+|---|---|---|
+| Face blur | faces blurred in the shareable copy | shareable copy keeps faces |
+| GPS hide | GPS removed from the shareable copy | GPS kept in the copy (e.g. your own photo) |
+| Addresses hidden | places reported at ~1 km, no street addresses | full precision for the public place found |
+| Captions | caption sent to the agent as clues | pixels only |
+
+Privacy guardrails that no toggle can turn off, enforced in code:
+- Faces are detected (YuNet) and blurred before any pixel reaches the model, and crops are cut from the
+  blurred image.
+- The agent must classify the scene first. A private home or interior permanently locks the location
+  tools and EXIF GPS, and the report becomes a privacy audit of what the image exposes.
+- Geocoding never resolves to an individual dwelling.
+
+## Security
+
+The platform's own attack surface is part of the design: spoofed nodes (HMAC, replay
+protection, position fence), poisoned audio, spoofed ADS-B (GNSS plausibility),
+prompt injection through fetched data (sanitising, untrusted envelopes, read-only tools,
+citation enforcement), dashboard XSS, and feedback poisoning. See
+[docs/threat_model.md](docs/threat_model.md). Adversarial cases are covered by tests
+(`tests/test_agent.py`, `tests/test_ingest.py`).
+
+## Repository
+
+```
+skywatch/
+  ingest/       adsb.py · node_protocol.py · audio_events.py · replay.py
+  perception/   audio_classifier.py · rfdetr_tool.py · groundingdino_tool.py · trigger.py
+  fusion/       sound_delay.py · matcher.py · chaining.py · anomaly.py · calibration.py
+                gnss.py · tdoa.py · crossmodal.py · feedback.py
+  agent/        brain.py · investigator.py · photo.py · memory.py · report.py · sanitize.py · tools/
+  imaging/      core.py · clean.py (select, enhance, privacy) · sun.py
+  dashboard/    app.py · static/index.html · static/node.html
+  sim/          synthetic.py
+  eval/         metrics.py · benchmark.py
+docs/           architecture.md · threat_model.md · limitations.md · evaluation.md
+tests/          42 tests: physics, matching, agent safety, node protocol, API
+```
+
+## Status and roadmap
+
+Done: replay pipeline with metrics, Brain interface (Gemini / Ollama / scripted) with 9 tools,
+dashboard with replay and review, phone node, multi-node chaining, GNSS monitor (the shipped
+bold extension), self-calibration, TDOA solver, cross-modal check.
+
+Next: measure PANNs on real recorded passes, ESP32 I2S firmware, wire weather-derived wind
+into the matcher, onset-timed events for TDOA, benchmark LLM brains with blind human grading,
+dashboard authentication.
+
+License: MIT.

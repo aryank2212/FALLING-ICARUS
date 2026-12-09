@@ -1,0 +1,490 @@
+{
+  "best_params": {
+    "null_prior": 0.25,
+    "unknown_threshold": 0.6,
+    "noise_threshold": 0.55
+  },
+  "test": {
+    "runs": 10,
+    "n_events": 1373,
+    "counts": {
+      "adsb->matched": 810,
+      "adsb->noise": 45,
+      "adsb->unknown": 15,
+      "noise->matched": 23,
+      "noise->noise": 340,
+      "noise->unknown": 37,
+      "unknown->matched": 33,
+      "unknown->noise": 3,
+      "unknown->unknown": 67
+    },
+    "track_matching": {
+      "precision": 0.8187,
+      "recall": 0.8149,
+      "f1": 0.8168,
+      "tp": 709,
+      "fp": 157,
+      "fn": 161
+    },
+    "unknown_flag": {
+      "precision": 0.563,
+      "recall": 0.6505,
+      "f1": 0.6036,
+      "tp": 67,
+      "fp": 52,
+      "fn": 36
+    },
+    "false_alarm_rate_noise": 0.0925,
+    "adsb_flagged_unknown_rate": 0.0172,
+    "class_acoustic": {
+      "jet": {
+        "precision": 0.9264,
+        "recall": 0.6719,
+        "f1": 0.7789,
+        "tp": 340,
+        "fp": 27,
+        "fn": 166
+      },
+      "prop": {
+        "precision": 0.5893,
+        "recall": 0.7895,
+        "f1": 0.6748,
+        "tp": 165,
+        "fp": 115,
+        "fn": 44
+      },
+      "helicopter": {
+        "precision": 0.7682,
+        "recall": 0.8647,
+        "f1": 0.8136,
+        "tp": 179,
+        "fp": 54,
+        "fn": 28
+      },
+      "drone": {
+        "precision": 0.8421,
+        "recall": 0.9412,
+        "f1": 0.8889,
+        "tp": 48,
+        "fp": 9,
+        "fn": 3
+      },
+      "_accuracy": {
+        "value": 0.7523,
+        "n": 973
+      }
+    },
+    "class_fused": {
+      "jet": {
+        "precision": 0.9322,
+        "recall": 0.8696,
+        "f1": 0.8998,
+        "tp": 440,
+        "fp": 32,
+        "fn": 66
+      },
+      "prop": {
+        "precision": 0.812,
+        "recall": 0.9091,
+        "f1": 0.8578,
+        "tp": 190,
+        "fp": 44,
+        "fn": 19
+      },
+      "helicopter": {
+        "precision": 0.9167,
+        "recall": 0.8502,
+        "f1": 0.8822,
+        "tp": 176,
+        "fp": 16,
+        "fn": 31
+      },
+      "drone": {
+        "precision": 0.9762,
+        "recall": 0.8039,
+        "f1": 0.8817,
+        "tp": 41,
+        "fp": 1,
+        "fn": 10
+      },
+      "_accuracy": {
+        "value": 0.8705,
+        "n": 973
+      }
+    },
+    "hidden_objects": {
+      "heard": 70,
+      "flagged": 55,
+      "recall": 0.7857
+    },
+    "fusion_latency_ms_per_event_mean": 10.73,
+    "report_latency_ms_scripted": {
+      "mean": 4.2,
+      "max": 5.7,
+      "n": 30
+    },
+    "calibration": {
+      "nodes_calibrated": 5,
+      "mean_abs_error_s": 1.354
+    },
+    "gnss_spoof_detected": "10/10",
+    "incidents": 99,
+    "multi_station_chains": 268
+  },
+  "ablation_no_sound_delay": {
+    "runs": 10,
+    "n_events": 1373,
+    "counts": {
+      "adsb->matched": 781,
+      "adsb->noise": 47,
+      "adsb->unknown": 42,
+      "noise->matched": 34,
+      "noise->noise": 340,
+      "noise->unknown": 26,
+      "unknown->matched": 45,
+      "unknown->noise": 3,
+      "unknown->unknown": 55
+    },
+    "track_matching": {
+      "precision": 0.6721,
+      "recall": 0.6644,
+      "f1": 0.6682,
+      "tp": 578,
+      "fp": 282,
+      "fn": 292
+    },
+    "unknown_flag": {
+      "precision": 0.4472,
+      "recall": 0.534,
+      "f1": 0.4867,
+      "tp": 55,
+      "fp": 68,
+      "fn": 48
+    },
+    "false_alarm_rate_noise": 0.065,
+    "adsb_flagged_unknown_rate": 0.0483,
+    "class_acoustic": {
+      "jet": {
+        "precision": 0.9264,
+        "recall": 0.6719,
+        "f1": 0.7789,
+        "tp": 340,
+        "fp": 27,
+        "fn": 166
+      },
+      "prop": {
+        "precision": 0.5893,
+        "recall": 0.7895,
+        "f1": 0.6748,
+        "tp": 165,
+        "fp": 115,
+        "fn": 44
+      },
+      "helicopter": {
+        "precision": 0.7682,
+        "recall": 0.8647,
+        "f1": 0.8136,
+        "tp": 179,
+        "fp": 54,
+        "fn": 28
+      },
+      "drone": {
+        "precision": 0.8421,
+        "recall": 0.9412,
+        "f1": 0.8889,
+        "tp": 48,
+        "fp": 9,
+        "fn": 3
+      },
+      "_accuracy": {
+        "value": 0.7523,
+        "n": 973
+      }
+    },
+    "class_fused": {
+      "jet": {
+        "precision": 0.8919,
+        "recall": 0.832,
+        "f1": 0.8609,
+        "tp": 421,
+        "fp": 51,
+        "fn": 85
+      },
+      "prop": {
+        "precision": 0.7773,
+        "recall": 0.8852,
+        "f1": 0.8277,
+        "tp": 185,
+        "fp": 53,
+        "fn": 24
+      },
+      "helicopter": {
+        "precision": 0.8462,
+        "recall": 0.7971,
+        "f1": 0.8209,
+        "tp": 165,
+        "fp": 30,
+        "fn": 42
+      },
+      "drone": {
+        "precision": 1.0,
+        "recall": 0.6863,
+        "f1": 0.814,
+        "tp": 35,
+        "fp": 0,
+        "fn": 16
+      },
+      "_accuracy": {
+        "value": 0.8284,
+        "n": 973
+      }
+    },
+    "hidden_objects": {
+      "heard": 70,
+      "flagged": 49,
+      "recall": 0.7
+    },
+    "fusion_latency_ms_per_event_mean": 10.61,
+    "calibration": {
+      "nodes_calibrated": 17,
+      "mean_abs_error_s": 5.336
+    },
+    "gnss_spoof_detected": "10/10",
+    "incidents": 103,
+    "multi_station_chains": 238
+  },
+  "defaults": {
+    "runs": 10,
+    "n_events": 1373,
+    "counts": {
+      "adsb->matched": 825,
+      "adsb->noise": 24,
+      "adsb->unknown": 21,
+      "noise->matched": 28,
+      "noise->noise": 322,
+      "noise->unknown": 50,
+      "unknown->matched": 32,
+      "unknown->noise": 1,
+      "unknown->unknown": 70
+    },
+    "track_matching": {
+      "precision": 0.8181,
+      "recall": 0.8322,
+      "f1": 0.8251,
+      "tp": 724,
+      "fp": 161,
+      "fn": 146
+    },
+    "unknown_flag": {
+      "precision": 0.4965,
+      "recall": 0.6796,
+      "f1": 0.5738,
+      "tp": 70,
+      "fp": 71,
+      "fn": 33
+    },
+    "false_alarm_rate_noise": 0.125,
+    "adsb_flagged_unknown_rate": 0.0241,
+    "class_acoustic": {
+      "jet": {
+        "precision": 0.9264,
+        "recall": 0.6719,
+        "f1": 0.7789,
+        "tp": 340,
+        "fp": 27,
+        "fn": 166
+      },
+      "prop": {
+        "precision": 0.5893,
+        "recall": 0.7895,
+        "f1": 0.6748,
+        "tp": 165,
+        "fp": 115,
+        "fn": 44
+      },
+      "helicopter": {
+        "precision": 0.7682,
+        "recall": 0.8647,
+        "f1": 0.8136,
+        "tp": 179,
+        "fp": 54,
+        "fn": 28
+      },
+      "drone": {
+        "precision": 0.8421,
+        "recall": 0.9412,
+        "f1": 0.8889,
+        "tp": 48,
+        "fp": 9,
+        "fn": 3
+      },
+      "_accuracy": {
+        "value": 0.7523,
+        "n": 973
+      }
+    },
+    "class_fused": {
+      "jet": {
+        "precision": 0.9388,
+        "recall": 0.8794,
+        "f1": 0.9082,
+        "tp": 445,
+        "fp": 29,
+        "fn": 61
+      },
+      "prop": {
+        "precision": 0.8008,
+        "recall": 0.9043,
+        "f1": 0.8494,
+        "tp": 189,
+        "fp": 47,
+        "fn": 20
+      },
+      "helicopter": {
+        "precision": 0.9082,
+        "recall": 0.8599,
+        "f1": 0.8834,
+        "tp": 178,
+        "fp": 18,
+        "fn": 29
+      },
+      "drone": {
+        "precision": 0.9767,
+        "recall": 0.8235,
+        "f1": 0.8936,
+        "tp": 42,
+        "fp": 1,
+        "fn": 9
+      },
+      "_accuracy": {
+        "value": 0.8777,
+        "n": 973
+      }
+    },
+    "hidden_objects": {
+      "heard": 70,
+      "flagged": 58,
+      "recall": 0.8286
+    },
+    "fusion_latency_ms_per_event_mean": 10.77,
+    "calibration": {
+      "nodes_calibrated": 5,
+      "mean_abs_error_s": 1.333
+    },
+    "gnss_spoof_detected": "10/10",
+    "incidents": 117,
+    "multi_station_chains": 270
+  },
+  "dev_grid_top10": [
+    {
+      "params": {
+        "null_prior": 0.25,
+        "unknown_threshold": 0.6,
+        "noise_threshold": 0.55
+      },
+      "objective": 0.5552,
+      "track_f1": 0.8405,
+      "unknown_f1": 0.5849,
+      "noise_far": 0.075
+    },
+    {
+      "params": {
+        "null_prior": 0.5,
+        "unknown_threshold": 0.7,
+        "noise_threshold": 0.55
+      },
+      "objective": 0.5502,
+      "track_f1": 0.8389,
+      "unknown_f1": 0.5741,
+      "noise_far": 0.075
+    },
+    {
+      "params": {
+        "null_prior": 0.1,
+        "unknown_threshold": 0.4,
+        "noise_threshold": 0.55
+      },
+      "objective": 0.5472,
+      "track_f1": 0.8425,
+      "unknown_f1": 0.5631,
+      "noise_far": 0.075
+    },
+    {
+      "params": {
+        "null_prior": 1.0,
+        "unknown_threshold": 0.6,
+        "noise_threshold": 0.55
+      },
+      "objective": 0.5418,
+      "track_f1": 0.8324,
+      "unknown_f1": 0.5672,
+      "noise_far": 0.09
+    },
+    {
+      "params": {
+        "null_prior": 0.5,
+        "unknown_threshold": 0.5,
+        "noise_threshold": 0.55
+      },
+      "objective": 0.5414,
+      "track_f1": 0.8335,
+      "unknown_f1": 0.5649,
+      "noise_far": 0.09
+    },
+    {
+      "params": {
+        "null_prior": 0.25,
+        "unknown_threshold": 0.5,
+        "noise_threshold": 0.55
+      },
+      "objective": 0.5413,
+      "track_f1": 0.8372,
+      "unknown_f1": 0.5536,
+      "noise_far": 0.075
+    },
+    {
+      "params": {
+        "null_prior": 0.25,
+        "unknown_threshold": 0.4,
+        "noise_threshold": 0.55
+      },
+      "objective": 0.5401,
+      "track_f1": 0.8354,
+      "unknown_f1": 0.5574,
+      "noise_far": 0.085
+    },
+    {
+      "params": {
+        "null_prior": 0.5,
+        "unknown_threshold": 0.6,
+        "noise_threshold": 0.55
+      },
+      "objective": 0.5392,
+      "track_f1": 0.8335,
+      "unknown_f1": 0.5546,
+      "noise_far": 0.08
+    },
+    {
+      "params": {
+        "null_prior": 2.0,
+        "unknown_threshold": 0.7,
+        "noise_threshold": 0.55
+      },
+      "objective": 0.5388,
+      "track_f1": 0.8264,
+      "unknown_f1": 0.5655,
+      "noise_far": 0.09
+    },
+    {
+      "params": {
+        "null_prior": 0.25,
+        "unknown_threshold": 0.7,
+        "noise_threshold": 0.55
+      },
+      "objective": 0.5369,
+      "track_f1": 0.8372,
+      "unknown_f1": 0.54,
+      "noise_far": 0.07
+    }
+  ]
+}

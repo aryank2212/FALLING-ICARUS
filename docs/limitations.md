@@ -1,0 +1,89 @@
+# Limitations (read this before trusting any number)
+
+## The evaluation is synthetic
+Every metric in [evaluation.md](evaluation.md) comes from `sim/synthetic.py`. The
+generator deliberately disagrees with the matcher's assumptions (audibility curve,
+timing noise, speed of sound, unknown clock offsets), and thresholds are tuned on
+separate seeds from the ones reported. But it is still a model of the world written
+by the same author as the matcher. Real performance will be worse. The real-data
+protocol in evaluation.md is how to find out by how much.
+
+## Acoustic classification is the weakest link
+- The simulated classifier is a confusion model. **PANNs/AST have not yet been
+  measured on real aircraft recordings in this repo.**
+- AudioSet has no "drone" label. Drone scores from PANNs come from proxies (buzz,
+  insect, power tool) and need fine-tuning on real drone audio before they mean much.
+- The browser node's band-energy heuristic (`classify_bands`) is crude. Treat it as weak evidence.
+- Distant jets, props and helicopters sound alike. Wind on a phone mic sounds like a jet.
+
+## Physics simplifications
+- The loudness peak is assumed to arrive at closest approach plus travel time. Engine
+  directivity (jets are loudest behind), ground reflection and refraction (temperature
+  inversions) shift it, and the timing sigma absorbs that.
+- Straight-line propagation at a single speed of sound. Wind is supported in
+  `effective_c` but not yet wired into the matcher from the weather tool.
+- Flat-earth local geometry: fine below ~50 km.
+
+## Matching
+- About 1 in 6 matched events goes to the wrong aircraft when several are in the sky at
+  once (see track-matching precision). Bearing-capable nodes reduce this a lot. Single-mic
+  nodes rely on timing alone.
+- Aircraft that broadcast no emitter category get no class prior.
+- Coverage depends on the aggregator: low-altitude helicopters and light aircraft are
+  often missing from free feeds, so they show up as "unknown". That is a known and
+  common false-alarm source.
+
+## Unknown-event triage
+- Precision is modest (see evaluation): roughly every other flagged event is a false
+  alarm (birds, wind, mis-timed ADS-B aircraft). This is a triage aid that ranks what a
+  human should look at, not a detector to act on.
+- **A non-cooperative source can hide behind a real aircraft.** In the held-out
+  benchmark, about a third of drone / dark-helicopter events were attributed to a
+  coincidental ADS-B aircraft whose timing happened to fit. Timing-only nodes cannot
+  separate them. Bearing, a second node or a camera can. The agent's open questions call
+  this out, but fusion will report "matched".
+- Corroboration across nodes can merge two unrelated events (e.g. birds at two nodes a
+  few minutes apart look like one moving drone). The hearing-radius and max-speed checks
+  reduce this but cannot eliminate it.
+
+## Self-calibration
+- Needs several close, confident ADS-B passes per node, so it often abstains within a
+  1-hour window. It only applies offsets that are statistically significant. With noisy
+  loudness peaks, residual clock error of about 1 to 2 s is typical.
+
+## Agent
+- The scripted brain uses fixed heuristics. It is a baseline and a test double, not judgement.
+- LLM brains: Gemini (default chain `gemini-4-hydrogen` → `gemini-pro-latest` → `gemini-3.8-flash`)
+  has been run live on one synthetic incident. It reached the correct verdict (transponder-off
+  helicopter, with an unrelated drone event separated out) using 62 logged sources. It also made one
+  factual error, reading an uncalibrated node's assumed clock offset as measured; the tool output
+  was fixed. That is a single anecdote, not a benchmark: report quality needs labelled incidents and
+  blind human grading.
+- LLM investigations are slow: about 7.5 minutes for that incident with a thinking model, versus
+  milliseconds for the scripted brain. Free-tier quotas for Pro-class models run out quickly; the
+  fallback chain moves to the next model instead of waiting.
+- Local Qwen via Ollama is wired but has not been run here.
+- Prompt-injection filtering is a regex plus capability limits. It is defence in depth,
+  not a proof.
+- Sentinel-2 (10 m/pixel) cannot see aircraft or drones. The tool returns a link for
+  human context only.
+
+## Vision
+- RF-DETR and Grounding DINO wrappers are implemented but optional and untested here
+  (they need torch and weights). COCO has no drone class. Fine-tuning is required.
+- Cross-modal checks use typical wingspans per class, so they are good for 3x sanity
+  checks, not measurement.
+
+## Photo OSINT
+- Visual geolocation needs a vision brain (Gemini, or a local VL model via Ollama). The offline scripted
+  brain only audits metadata and produces the cleaned copy.
+- The scene gate (public vs private) relies on the model's own classification. It is enforced
+  thereafter, but a wrong first call is possible.
+- Face blurring uses YuNet and misses some profiles and tiny or occluded faces. Check a privacy-cleaned
+  image before sharing it; add manual regions as needed.
+- Nominatim and Overpass are free shared services with strict rate limits; heavy use needs your own instance.
+
+## Engineering
+- No authentication on the dashboard. Bind to localhost or put it behind an auth proxy.
+- SQLite and single-process state. Fine for a few nodes, not for a city-wide mesh.
+- The ESP32 firmware and federated learning are not built yet.

@@ -1,0 +1,38 @@
+[project]
+name = "skywatch"
+version = "0.1.0"
+description = "SKYWATCH (project FALLING-ICARUS): passive, low-cost airspace awareness with unidentified event triage"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+  "numpy>=1.26",
+  "httpx>=0.27",
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.29",
+  "pillow>=10",
+  "opencv-python-headless>=4.8",
+]
+
+[project.optional-dependencies]
+# Heavy, optional perception backends. The core pipeline never needs them.
+audio = ["torch", "panns-inference", "soundfile"]
+vision = ["torch", "rfdetr", "transformers", "pillow"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+skywatch = "skywatch.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["skywatch*"]
+
+[tool.setuptools.package-data]
+"skywatch.dashboard" = ["static/*"]
+"skywatch" = ["data/models/*.onnx"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

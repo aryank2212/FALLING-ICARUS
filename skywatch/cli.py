@@ -1,0 +1,321 @@
+"""SKYWATCH command line.
+
+  skywatch demo                      synthetic scenario -> fusion -> agent reports -> dashboard
+  skywatch sim --seed 7 --out s.json
+  skywatch serve --scenario s.json | --session DIR [--live --lat .. --lon ..]
+  skywatch investigate --scenario s.json [--incident INC-0001] [--brain gemini]
+  skywatch eval                      benchmark (tune on dev seeds, report on held-out seeds)
+  skywatch record-adsb --lat .. --lon .. --minutes 60 --out data/runtime/session/adsb.jsonl
+  skywatch extract-audio rec.wav --node phone-1 --t0 <unix> --out data/runtime/session/events.jsonl
+  skywatch eval-real --session DIR   metrics on hand-labelled real recordings
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+
+def _load_dotenv(path: str = ".env") -> None:
+    """Minimal .env loader (secrets stay in env vars; .env is git-ignored)."""
+    p = Path(path)
+    if not p.exists():
+        return
+    for line in p.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+def _world(args: argparse.Namespace):
+    from .ingest.replay import load_session
+    from .sim.synthetic import generate
+    if getattr(args, "session", None):
+        return load_session(args.session)
+    if getattr(args, "scenario", None):
+        return load_session(args.scenario)
+    return generate(seed=getattr(args, "seed", 7))
+
+
+def _params(path: str | None):
+    from .fusion.matcher import FusionParams
+    if path and Path(path).exists():
+        return FusionParams.from_dict(json.loads(Path(path).read_text()).get("best_params", {}))
+    if Path("eval_results.json").exists():
+        return FusionParams.from_dict(json.loads(Path("eval_results.json").read_text()).get("best_params", {}))
+    return FusionParams()
+
+
+def cmd_sim(a: argparse.Namespace) -> int:
+    from .sim.synthetic import generate
+    sc = generate(seed=a.seed, duration_s=a.minutes * 60)
+    sc.save(a.out)
+    print(f"wrote {a.out}: {len(sc.stations)} nodes, {len(sc.tracks)} ADS-B tracks, {len(sc.events)} events, "
+          f"{len(sc.hidden_tracks)} hidden (non-ADS-B) objects")
+    return 0
+
+
+def _serve(world, a: argparse.Namespace) -> int:
+    import uvicorn
+    from .dashboard.app import create_app
+    app = create_app(world, _params(a.params), a.data_dir, a.brain)
+    if getattr(a, "live", False):
+        _start_live_adsb(app, a)
+    kw = {}
+    if a.ssl_cert and a.ssl_key:
+        kw = {"ssl_certfile": a.ssl_cert, "ssl_keyfile": a.ssl_key}
+    scheme = "https" if kw else "http"
+    print(f"SKYWATCH dashboard: {scheme}://{a.host}:{a.port}/   phone node: {scheme}://{a.host}:{a.port}/node")
+    uvicorn.run(app, host=a.host, port=a.port, log_level="warning", **kw)
+    return 0
+
+
+def _start_live_adsb(app, a: argparse.Namespace) -> None:
+    from .ingest.adsb import AdsbPoller, AdsbStore
+    state = app.state.sky
+    store = AdsbStore(os.environ.get("SKYWATCH_DB", "data/runtime/skywatch.sqlite"))
+    poller = AdsbPoller(a.lat, a.lon, a.radius_km)
+
+    def loop() -> None:
+        while True:
+            try:
+                store.add(poller.poll())
+                with state.lock:
+                    state.world.tracks[:] = store.tracks(time.time() - 7200, time.time() + 60)
+            except Exception as e:  # keep the poller alive; log and back off
+                print(f"[adsb] {type(e).__name__}: {e}")
+                time.sleep(30)
+    threading.Thread(target=loop, daemon=True).start()
+    print(f"[adsb] live polling {poller.provider} around {a.lat:.3f},{a.lon:.3f} r={a.radius_km} km")
+
+
+def cmd_serve(a: argparse.Namespace) -> int:
+    if a.live and not (a.session or a.scenario):
+        from .ingest.replay import Session
+        from .models import Station
+        world = Session([Station("home", a.lat, a.lon)], [], [], {}, "live")
+    else:
+        world = _world(a)
+    return _serve(world, a)
+
+
+def cmd_demo(a: argparse.Namespace) -> int:
+    from .agent.brain import make_brain
+    from .agent.investigator import investigate_incident
+    from .pipeline import run_fusion
+    from .sim.synthetic import generate
+    sc = generate(seed=a.seed)
+    p = _params(a.params)
+    t = time.time()
+    out = run_fusion(sc.stations, sc.tracks, sc.events, p)
+    n = {s: sum(r.status == s for r in out.results) for s in ("matched", "unknown", "noise")}
+    print(f"fusion: {len(sc.events)} events in {time.time() - t:.1f}s -> {n}; {len(out.incidents)} incidents; "
+          f"{sum(len(c.stations) > 1 for c in out.chains)} multi-node chains")
+    reports = Path(a.data_dir) / "reports"
+    reports.mkdir(parents=True, exist_ok=True)
+    for inc in out.incidents[: a.investigate]:
+        rep = investigate_incident(inc, out, sc, brain=make_brain(a.brain))
+        (reports / f"{inc.event_ids[0]}.json").write_text(json.dumps(rep.to_dict()))
+        (reports / f"{inc.event_ids[0]}.md").write_text(rep.markdown())
+        print(f"  {inc.incident_id}: {rep.classification} ({rep.confidence:.2f}) via {rep.brain} in {rep.latency_s:.2f}s")
+    if a.no_serve:
+        return 0
+    return _serve(sc, a)
+
+
+def cmd_investigate(a: argparse.Namespace) -> int:
+    from .agent.brain import make_brain
+    from .agent.investigator import investigate_incident
+    from .pipeline import run_fusion
+    w = _world(a)
+    out = run_fusion(w.stations, w.tracks, w.events, _params(a.params))
+    if not out.incidents:
+        print("no incidents")
+        return 0
+    inc = next((i for i in out.incidents if i.incident_id == a.incident), out.incidents[0])
+    rep = investigate_incident(inc, out, w, brain=make_brain(a.brain), offline=not a.online)
+    print(rep.markdown())
+    return 0
+
+
+def cmd_eval(a: argparse.Namespace) -> int:
+    from .eval.benchmark import main
+    return main(a.rest)
+
+
+def cmd_record(a: argparse.Namespace) -> int:
+    from .ingest.adsb import record
+    record(a.lat, a.lon, a.radius_km, a.minutes, a.out, a.provider)
+    return 0
+
+
+def cmd_extract(a: argparse.Namespace) -> int:
+    from .ingest.audio_events import extract_events, read_wav
+    from .ingest.replay import save_events
+    x, sr = read_wav(a.wav)
+    evs = extract_events(x, sr, a.node, a.t0, threshold_db=a.threshold_db, backend=a.backend)
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    save_events(evs, a.out)
+    print(f"{len(evs)} events from {len(x) / sr / 60:.1f} min of audio -> {a.out}")
+    for e in evs:
+        print(f"  {e.event_id} t={e.t_obs:.1f} {e.top_class} snr={e.snr_db} dB dur={e.duration_s}s")
+    print("Add a 'truth' field to each line (adsb:<icao24> | unknown:<class> | noise:<kind>) for eval-real.")
+    return 0
+
+
+def cmd_eval_real(a: argparse.Namespace) -> int:
+    from .eval.metrics import evaluate
+    from .ingest.replay import load_session
+    from .pipeline import run_fusion
+    w = load_session(a.session)
+    out = run_fusion(w.stations, w.tracks, w.events, _params(a.params))
+    labelled = [e for e in w.events if e.truth]
+    if not labelled:
+        print("no labelled events (add 'truth' to events.jsonl)")
+        return 1
+    print(json.dumps(evaluate(labelled, [out.result_for(e.event_id) for e in labelled]).to_dict(), indent=2))
+    return 0
+
+
+def cmd_photo(a: argparse.Namespace) -> int:
+    from .agent.brain import make_brain
+    from .agent.photo import investigate_photo
+    texts = list(a.text or [])
+    for f in a.text_file or []:
+        texts.append(Path(f).read_text()[:4000])
+    rep = investigate_photo(a.image, texts, brain=make_brain(a.brain), offline=a.offline, out_dir=a.out_dir)
+    print(rep.markdown())
+    return 0
+
+
+def _parse_region(s: str) -> tuple[float, float, float, float]:
+    v = [float(x) for x in s.split(",")]
+    if len(v) != 4 or not all(0 <= x <= 1 for x in v):
+        raise argparse.ArgumentTypeError("region must be x0,y0,x1,y1 with values in 0..1")
+    return v[0], v[1], v[2], v[3]
+
+
+def cmd_clean(a: argparse.Namespace) -> int:
+    from .imaging.clean import enhance, privacy_clean
+    from .imaging.core import load
+    im, md = load(a.image)
+    out = Path(a.out or Path(a.image).with_suffix(".clean.jpg"))
+    if a.enhance:
+        enhance(im, a.enhance).save(out, quality=92)
+        print(f"enhanced ({a.enhance}) -> {out}  (metadata not carried over)")
+        return 0
+    r = privacy_clean(im, list(md.fields), a.region, blur_faces=not a.no_faces)
+    r.image.save(out, quality=92)
+    print(f"privacy-cleaned -> {out}")
+    print(f"  metadata removed: {', '.join(r.metadata_removed) or 'none present'}; GPS removed: {md.has_gps}")
+    print(f"  faces blurred: {r.faces_blurred}; regions blurred: {r.regions_blurred}")
+    print("  check the result: detection misses some profile, tiny or occluded faces")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    _load_dotenv()
+    ap = argparse.ArgumentParser(prog="skywatch", description="Passive airspace awareness with unidentified event triage")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def serve_opts(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--host", default="127.0.0.1")
+        p.add_argument("--port", type=int, default=8000)
+        p.add_argument("--data-dir", default="data/runtime")
+        p.add_argument("--params", help="eval_results.json with tuned best_params (default: ./eval_results.json if present)")
+        p.add_argument("--brain", help="scripted | gemini | ollama (default: $SKYWATCH_BRAIN or scripted)")
+        p.add_argument("--ssl-cert")
+        p.add_argument("--ssl-key")
+
+    p = sub.add_parser("demo", help="end-to-end synthetic demo, no hardware or keys needed")
+    p.add_argument("--seed", type=int, default=7)
+    p.add_argument("--investigate", type=int, default=3, help="investigate the top N incidents up front")
+    p.add_argument("--no-serve", action="store_true")
+    serve_opts(p)
+    p.set_defaults(fn=cmd_demo)
+
+    p = sub.add_parser("sim", help="generate a synthetic scenario")
+    p.add_argument("--seed", type=int, default=7)
+    p.add_argument("--minutes", type=float, default=60)
+    p.add_argument("--out", default="data/runtime/scenario.json")
+    p.set_defaults(fn=cmd_sim)
+
+    p = sub.add_parser("serve", help="dashboard over a scenario, a recorded session, or live ADS-B")
+    p.add_argument("--scenario")
+    p.add_argument("--session")
+    p.add_argument("--seed", type=int, default=7)
+    p.add_argument("--live", action="store_true", help="poll live ADS-B around --lat/--lon")
+    p.add_argument("--lat", type=float)
+    p.add_argument("--lon", type=float)
+    p.add_argument("--radius-km", type=float, default=40)
+    serve_opts(p)
+    p.set_defaults(fn=cmd_serve)
+
+    p = sub.add_parser("investigate", help="run the agent on one incident and print the report")
+    p.add_argument("--scenario")
+    p.add_argument("--session")
+    p.add_argument("--seed", type=int, default=7)
+    p.add_argument("--incident")
+    p.add_argument("--brain")
+    p.add_argument("--params")
+    p.add_argument("--online", action="store_true", help="let tools call public APIs (default: offline context)")
+    p.set_defaults(fn=cmd_investigate)
+
+    p = sub.add_parser("eval", help="benchmark on synthetic dev/test seeds")
+    p.add_argument("rest", nargs=argparse.REMAINDER)
+    p.set_defaults(fn=cmd_eval)
+
+    p = sub.add_parser("record-adsb", help="record ADS-B ground truth to JSONL")
+    p.add_argument("--lat", type=float, required=True)
+    p.add_argument("--lon", type=float, required=True)
+    p.add_argument("--radius-km", type=float, default=40)
+    p.add_argument("--minutes", type=float, default=60)
+    p.add_argument("--provider")
+    p.add_argument("--out", required=True)
+    p.set_defaults(fn=cmd_record)
+
+    p = sub.add_parser("extract-audio", help="extract acoustic events from a 16-bit WAV")
+    p.add_argument("wav")
+    p.add_argument("--node", required=True)
+    p.add_argument("--t0", type=float, required=True, help="unix time of the first sample (UTC)")
+    p.add_argument("--threshold-db", type=float, default=6.0)
+    p.add_argument("--backend", default="auto", choices=["auto", "panns", "bands"])
+    p.add_argument("--out", required=True)
+    p.set_defaults(fn=cmd_extract)
+
+    p = sub.add_parser("eval-real", help="metrics on a hand-labelled recorded session")
+    p.add_argument("--session", required=True)
+    p.add_argument("--params")
+    p.set_defaults(fn=cmd_eval_real)
+
+    p = sub.add_parser("photo", help="photo OSINT: find where an open-source image was taken")
+    p.add_argument("image")
+    p.add_argument("--text", action="append", help="accompanying text (caption, post); repeatable")
+    p.add_argument("--text-file", action="append")
+    p.add_argument("--brain", help="gemini (vision) | ollama (VL model) | scripted (metadata only)")
+    p.add_argument("--offline", action="store_true", help="no network lookups")
+    p.add_argument("--out-dir")
+    p.set_defaults(fn=cmd_photo)
+
+    p = sub.add_parser("clean", help="strip metadata and blur faces/regions, or enhance for reading")
+    p.add_argument("image")
+    p.add_argument("--out")
+    p.add_argument("--region", action="append", type=_parse_region, help="extra area to blur: x0,y0,x1,y1 (0..1)")
+    p.add_argument("--no-faces", action="store_true")
+    p.add_argument("--enhance", choices=["text", "lowlight", "denoise"], help="enhance instead of privacy-clean")
+    p.set_defaults(fn=cmd_clean)
+
+    a = ap.parse_args(argv)
+    if a.cmd == "serve" and a.live and (a.lat is None or a.lon is None):
+        ap.error("--live needs --lat and --lon")
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

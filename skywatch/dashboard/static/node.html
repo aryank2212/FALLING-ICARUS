@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<title>SKYWATCH node</title>
+<style>
+  :root { --bg:#0d1117; --panel:#131a22; --line:#243040; --text:#d7dee7; --dim:#8593a3; --ok:#4fb3a9; --bad:#ff5d5d; --accent:#9ab8ff;
+    --mono: ui-monospace, Menlo, Consolas, monospace; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
+  h1 { font-size: 14px; letter-spacing: .14em; margin: 0 0 4px; }
+  p.dim, .dim { color: var(--dim); font-size: 13px; }
+  label { display: block; margin: 12px 0 4px; color: var(--dim); font-size: 13px; }
+  input { width: 100%; font-size: 16px; padding: 10px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+  button { width: 100%; font-size: 16px; padding: 14px; margin-top: 16px; border-radius: 8px; border: 1px solid #3a5487; background: #233455;
+    color: var(--text); user-select: none; touch-action: manipulation; }
+  button.stop { background: #3a1d1d; border-color: #7a3434; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+  .k { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
+  .k span { display: block; color: var(--dim); font-size: 12px; }
+  .k b { font: 600 18px var(--mono); }
+  #meter { height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; margin-top: 16px; }
+  #meter i { display: block; height: 100%; width: 0; background: var(--accent); }
+  #log { font: 12px var(--mono); margin-top: 16px; white-space: pre-wrap; color: var(--dim); max-height: 40vh; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>SKYWATCH · PHONE NODE</h1>
+<p class="dim">Listens for loud passes, sends a compact signed summary (time, position, 8 band levels). Raw audio never leaves the phone.
+  The browser needs HTTPS (or localhost) for the microphone.</p>
+<label for="nid">Node ID</label><input id="nid" value="phone-1" autocomplete="off" autocapitalize="off">
+<label for="key">Node key (from SKYWATCH_NODE_KEYS; kept in memory only)</label><input id="key" type="password" autocomplete="off">
+<button id="go">Start listening</button>
+<div id="meter"><i></i></div>
+<div class="grid">
+  <div class="k"><span>level dBFS</span><b id="lv">–</b></div>
+  <div class="k"><span>noise floor</span><b id="fl">–</b></div>
+  <div class="k"><span>clock offset vs server</span><b id="off">–</b></div>
+  <div class="k"><span>GPS accuracy</span><b id="gps">–</b></div>
+</div>
+<div id="log"></div>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const log = m => { $("#log").textContent = new Date().toISOString().slice(11, 19) + "  " + m + "\n" + $("#log").textContent; };
+const EDGES = [20, 63, 125, 250, 500, 1000, 2000, 4000, 8000];
+let ctx, analyser, buf, offset = 0, pos = null, running = false, timer, seq = Date.now();
+let levels = [], ev = null;
+
+// canonical JSON identical to the server's json.dumps(sort_keys=True, separators=(",", ":"))
+function canon(v) {
+  if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
+  if (v && typeof v === "object") return "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}";
+  return JSON.stringify(v);
+}
+async function sign(payload, key) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(canon(payload)));
+  return [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+async function syncClock() {  // NTP-style: keep the sample with the smallest round trip
+  let best = null;
+  for (let i = 0; i < 6; i++) {
+    const t0 = Date.now() / 1000, r = await (await fetch("/api/time", { cache: "no-store" })).json(), t1 = Date.now() / 1000;
+    if (!best || t1 - t0 < best.rtt) best = { rtt: t1 - t0, off: r.t - (t0 + t1) / 2 };
+  }
+  offset = best.off; $("#off").textContent = (offset >= 0 ? "+" : "") + offset.toFixed(3) + " s";
+}
+const now = () => Date.now() / 1000 + offset;
+const r1 = x => Math.round(x * 10) / 10;
+
+function bands() {
+  analyser.getFloatFrequencyData(buf);
+  const hz = ctx.sampleRate / analyser.fftSize, out = [];
+  for (let b = 0; b < 8; b++) {
+    let s = 0;
+    for (let i = Math.ceil(EDGES[b] / hz); i < Math.min(buf.length, EDGES[b + 1] / hz); i++) s += Math.pow(10, buf[i] / 10);
+    out.push(r1(10 * Math.log10(s + 1e-12)));
+  }
+  return out;
+}
+
+async function send(e) {
+  const payload = { v: 1, node_id: $("#nid").value.trim(), seq: ++seq, nonce: crypto.getRandomValues(new Uint32Array(4)).join("-"),
+    t: Math.round(e.peakT * 100) / 100, time_source: "server", lat: pos.lat, lon: pos.lon, alt_m: Math.round(pos.alt || 0),
+    pos_acc_m: Math.round(pos.acc), audio: { duration_s: r1(e.end - e.start), snr_db: r1(e.peak - e.floor), rms_dbfs: r1(e.peak), band_db: e.bands } };
+  const key = $("#key").value;
+  if (key) payload.sig = await sign(payload, key);
+  const r = await fetch("/api/node/event", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  const j = await r.json().catch(() => ({}));
+  log(r.ok ? `sent ${r1(e.end - e.start)} s event → ${j.status} (${j.acoustic_class}${j.icao24 ? ", " + j.icao24 : ""})` : `rejected: ${j.detail}`);
+}
+
+function tick() {
+  analyser.getFloatTimeDomainData(window.td);
+  let s = 0; for (const x of window.td) s += x * x;
+  const lvl = 10 * Math.log10(s / window.td.length + 1e-12), t = now();
+  levels.push(lvl); if (levels.length > 240) levels.shift();            // 60 s at 4 Hz
+  const floor = [...levels].sort((a, b) => a - b)[Math.floor(levels.length / 2)];
+  $("#lv").textContent = lvl.toFixed(1); $("#fl").textContent = floor.toFixed(1);
+  $("#meter i").style.width = Math.max(0, Math.min(100, (lvl + 90) * 1.2)) + "%";
+  if (levels.length < 40) return;                                        // warm-up for the floor
+  if (lvl - floor >= 6) {
+    if (!ev) ev = { start: t, peak: lvl, peakT: t, floor, bands: bands() };
+    else if (lvl > ev.peak) Object.assign(ev, { peak: lvl, peakT: t, bands: bands() });
+  } else if (ev) {
+    ev.end = t;
+    if (ev.end - ev.start >= 3 && pos) send(ev); else if (!pos) log("event skipped: no GPS fix yet");
+    ev = null;
+  }
+}
+
+$("#go").onclick = async () => {
+  if (running) { running = false; clearInterval(timer); ctx.close(); $("#go").textContent = "Start listening"; $("#go").classList.remove("stop"); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    ctx = new AudioContext(); analyser = ctx.createAnalyser(); analyser.fftSize = 8192;
+    ctx.createMediaStreamSource(stream).connect(analyser);
+    buf = new Float32Array(analyser.frequencyBinCount); window.td = new Float32Array(analyser.fftSize);
+    navigator.geolocation.watchPosition(p => { pos = { lat: p.coords.latitude, lon: p.coords.longitude, alt: p.coords.altitude, acc: p.coords.accuracy };
+      $("#gps").textContent = Math.round(p.coords.accuracy) + " m"; }, e => log("GPS: " + e.message), { enableHighAccuracy: true });
+    await syncClock(); setInterval(syncClock, 300000);
+    timer = setInterval(tick, 250); running = true;
+    $("#go").textContent = "Stop"; $("#go").classList.add("stop"); log("listening; warming up noise floor (10 s)");
+  } catch (e) { log("cannot start: " + e.message); }
+};
+</script>
+</body>
+</html>

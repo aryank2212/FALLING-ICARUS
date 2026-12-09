@@ -1,0 +1,219 @@
+"""Probabilistic matching of acoustic events to ADS-B tracks.
+
+For each candidate track we compute a log-likelihood from independent terms:
+
+* time:     observed loudness peak vs. predicted peak (CPA emission + sound delay)
+* range:    probability a source of that class is audible at the CPA range
+* class:    acoustic class probabilities vs. class implied by ADS-B emitter category
+* bearing:  (only for nodes that measure bearing) observed bearing vs. bearing to
+            the aircraft at its *emission* position, not its current one
+
+A null hypothesis "no ADS-B aircraft caused this" competes with every track.
+The posterior of the null is the probability the event is unidentified. Every
+result carries its full evidence breakdown, never a bare label.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+from dataclasses import asdict, dataclass, field
+from typing import Any, Iterable
+
+from ..geo import angle_diff_deg
+from ..models import AIRCRAFT_CLASSES, AcousticEvent, Station, Track
+from .sound_delay import closest_approach, emission_time
+
+
+@dataclass
+class FusionParams:
+    temp_c: float = 15.0
+    sigma_clock_s: float = 1.0          # node timing uncertainty after NTP
+    sigma_peak_base_s: float = 3.0      # loudness-peak picking uncertainty
+    sigma_peak_per_km_s: float = 1.5    # distant passes have broad, flat peaks
+    null_time_window_s: float = 120.0   # time density of an unexplained source
+    null_prior: float = 0.25            # rate of unidentified sources relative to an audible ADS-B track
+    unknown_threshold: float = 0.5      # p_unknown above this -> flag "unknown"
+    noise_threshold: float = 0.45       # p_aircraft below this -> treat as noise...
+    noise_override_posterior: float = 0.97  # ...unless one track explains it this well
+    max_candidate_range_m: float = 30_000.0
+    sound_delay_correction: bool = True  # False only for the ablation benchmark
+    # range at which each class is heard 50% of the time, and logistic scale
+    audible_r50_m: dict[str, float] = field(default_factory=lambda: {
+        "jet": 12_000.0, "prop": 6_000.0, "helicopter": 7_000.0, "drone": 400.0})
+    audible_scale_m: dict[str, float] = field(default_factory=lambda: {
+        "jet": 2_500.0, "prop": 1_500.0, "helicopter": 1_500.0, "drone": 120.0})
+
+    @property
+    def c(self) -> float:
+        return 331.3 * math.sqrt(1.0 + self.temp_c / 273.15)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "FusionParams":
+        p = cls()
+        for k, v in d.items():
+            if hasattr(p, k):
+                setattr(p, k, v)
+        return p
+
+
+@dataclass
+class Candidate:
+    icao24: str
+    callsign: str
+    expected_class: str | None
+    dt_s: float
+    sigma_t_s: float
+    cpa_range_m: float
+    sound_delay_s: float
+    emit_lat: float | None
+    emit_lon: float | None
+    predicted_bearing_deg: float | None
+    ll_time: float
+    ll_range: float
+    ll_class: float
+    ll_bearing: float
+    log_likelihood: float
+    posterior: float = 0.0
+
+
+@dataclass
+class MatchResult:
+    event_id: str
+    node_id: str
+    status: str                      # matched | unknown | noise
+    confidence: float                # posterior of the chosen hypothesis
+    p_unknown: float
+    p_aircraft: float
+    acoustic_class: str
+    fused_class: str
+    icao24: str | None
+    callsign: str | None
+    candidates: list[Candidate]
+    null_log_likelihood: float
+    notes: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        d = asdict(self)
+        return d
+
+
+def _log_norm(x: float, sigma: float) -> float:
+    return -0.5 * (x / sigma) ** 2 - math.log(sigma * math.sqrt(2 * math.pi))
+
+
+def audibility(range_m: float, cls: str | None, p: FusionParams) -> float:
+    if cls is None:  # unknown category: average over aircraft classes
+        return sum(audibility(range_m, c, p) for c in AIRCRAFT_CLASSES) / len(AIRCRAFT_CLASSES)
+    r50, s = p.audible_r50_m[cls], p.audible_scale_m[cls]
+    z = max(min((range_m - r50) / s, 50.0), -50.0)
+    return 1.0 / (1.0 + math.exp(z))
+
+
+def class_likelihood(ev: AcousticEvent, expected: str | None) -> float:
+    if expected is None:
+        return 0.05 + 0.95 * ev.p_aircraft / len(AIRCRAFT_CLASSES)
+    return 0.05 + 0.95 * ev.class_probs.get(expected, 0.0)
+
+
+NULL_CLASS_LIKELIHOOD = 0.25  # uninformed over the 4 aircraft classes
+
+
+def score_candidate(ev: AcousticEvent, st: Station, tr: Track, p: FusionParams) -> Candidate | None:
+    t_obs = ev.t_obs - st.clock_offset_s
+    cpa = closest_approach(tr, st, p.c, t_min=t_obs - 400.0, t_max=t_obs + 30.0)
+    if cpa is None or cpa.range_m > p.max_candidate_range_m:
+        return None
+    dt = t_obs - (cpa.t_heard if p.sound_delay_correction else cpa.t_cpa)
+    sigma_t = math.hypot(p.sigma_clock_s, p.sigma_peak_base_s + p.sigma_peak_per_km_s * cpa.range_m / 1000.0)
+    ll_time = _log_norm(dt, sigma_t)
+    exp_cls = tr.expected_class
+    ll_range = math.log(max(audibility(cpa.range_m, exp_cls, p), 1e-6))
+    ll_class = math.log(class_likelihood(ev, exp_cls))
+
+    em = emission_time(tr, st, t_obs, p.c if p.sound_delay_correction else 1e12)
+    emit_pos = tr.position_at(em.t_emit) if em else None
+    pred_brg = tr.bearing_from(em.t_emit, st) if em else None
+    ll_bearing = 0.0
+    if ev.bearing_deg is not None and pred_brg is not None:
+        d = angle_diff_deg(ev.bearing_deg, pred_brg)
+        ll_bearing = _log_norm(d, ev.bearing_sigma_deg)
+    ll = ll_time + ll_range + ll_class + ll_bearing
+    return Candidate(
+        icao24=tr.icao24, callsign=tr.callsign, expected_class=exp_cls, dt_s=round(dt, 2),
+        sigma_t_s=round(sigma_t, 2), cpa_range_m=round(cpa.range_m, 1),
+        sound_delay_s=round(em.delay_s, 2) if em else round(cpa.range_m / p.c, 2),
+        emit_lat=emit_pos[0] if emit_pos else None, emit_lon=emit_pos[1] if emit_pos else None,
+        predicted_bearing_deg=round(pred_brg, 1) if pred_brg is not None else None,
+        ll_time=round(ll_time, 3), ll_range=round(ll_range, 3), ll_class=round(ll_class, 3),
+        ll_bearing=round(ll_bearing, 3), log_likelihood=ll)
+
+
+def null_log_likelihood(ev: AcousticEvent, p: FusionParams) -> float:
+    ll = -math.log(p.null_time_window_s) + math.log(NULL_CLASS_LIKELIHOOD)
+    if ev.bearing_deg is not None:
+        ll += -math.log(360.0)
+    return ll
+
+
+def score_event(ev: AcousticEvent, st: Station, tracks: Iterable[Track], p: FusionParams) -> list[Candidate]:
+    """Geometry-dependent part: one Candidate per plausible track (expensive)."""
+    t_obs = ev.t_obs - st.clock_offset_s
+    cands = []
+    for tr in tracks:
+        if not tr.points or tr.t_end < t_obs - 500 or tr.t_start > t_obs + 60:
+            continue
+        c = score_candidate(ev, st, tr, p)
+        if c is not None:
+            cands.append(c)
+    return cands
+
+
+def decide(ev: AcousticEvent, cands: list[Candidate], p: FusionParams) -> MatchResult:
+    """Decision part: posteriors and status from precomputed candidates (cheap).
+    Re-running only this is what makes threshold replay in the dashboard instant."""
+    cands = [dataclasses.replace(c) for c in cands]
+    null_ll = null_log_likelihood(ev, p)
+    # Rate formulation: each track contributes events at a rate proportional to its
+    # audibility (already in ll_range); unidentified sources contribute at relative
+    # rate null_prior. The prior is NOT split across candidates, so a crowded sky
+    # does not make every event look unidentified.
+    logs = [c.log_likelihood for c in cands]
+    logs.append(math.log(p.null_prior) + null_ll)
+    m = max(logs)
+    z = sum(math.exp(x - m) for x in logs)
+    for c, lw in zip(cands, logs):
+        c.posterior = round(math.exp(lw - m) / z, 4)
+    p_unknown = math.exp(logs[-1] - m) / z
+    cands.sort(key=lambda c: c.posterior, reverse=True)
+    best = cands[0] if cands else None
+
+    notes: list[str] = []
+    pa = ev.p_aircraft
+    if pa < p.noise_threshold and (best is None or best.posterior < p.noise_override_posterior):
+        status, conf = "noise", 1 - pa
+        notes.append(f"acoustic aircraft probability {pa:.2f} below noise threshold {p.noise_threshold}")
+    elif p_unknown >= p.unknown_threshold or best is None:
+        status, conf = "unknown", p_unknown
+        notes.append("no ADS-B track explains this event well enough; queued for investigation")
+    else:
+        status, conf = "matched", best.posterior
+
+    acoustic_cls = max(AIRCRAFT_CLASSES, key=lambda c: ev.class_probs.get(c, 0.0)) if pa >= 0.5 else ev.top_class
+    fused = (best.expected_class or acoustic_cls) if status == "matched" else acoustic_cls
+    if status == "matched" and best.expected_class and best.expected_class != acoustic_cls:
+        notes.append(f"acoustic class '{acoustic_cls}' disagrees with ADS-B category class '{best.expected_class}'")
+    return MatchResult(
+        event_id=ev.event_id, node_id=ev.node_id, status=status, confidence=round(conf, 4),
+        p_unknown=round(p_unknown, 4), p_aircraft=round(pa, 4), acoustic_class=acoustic_cls,
+        fused_class=fused, icao24=best.icao24 if status == "matched" else None,
+        callsign=best.callsign if status == "matched" else None, candidates=cands[:5],
+        null_log_likelihood=round(null_ll, 3), notes=notes)
+
+
+def match_event(ev: AcousticEvent, st: Station, tracks: Iterable[Track], p: FusionParams | None = None) -> MatchResult:
+    p = p or FusionParams()
+    return decide(ev, score_event(ev, st, tracks, p), p)

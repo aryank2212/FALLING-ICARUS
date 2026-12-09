@@ -1,0 +1,112 @@
+# Threat model
+
+SKYWATCH is a passive sensing and reporting tool. This document covers two
+things: how the platform itself can be attacked, and how it could be misused.
+Mitigations reference the code that implements them.
+
+## Assets
+
+| asset | why it matters |
+|---|---|
+| Analyst trust in reports | Analysts act on the reports. A wrong report that looks confident does damage. |
+| Sensor event stream | Corrupt events manufacture or hide "unknowns". |
+| Detection thresholds | Quietly desensitising the system hides real events. |
+| API keys (Gemini, OpenSky) | Abuse, quota exhaustion, cost. |
+| Location of sensor nodes | They usually sit at someone's home. |
+| Recordings | Audio can capture private conversations. |
+
+## Trust boundaries
+
+```
+ [public ADS-B aggregators] --untrusted--> ingest/adsb.py ---------+
+ [sensor nodes / phones]    --untrusted--> ingest/node_protocol.py -+--> fusion --> incidents --> agent loop --> report --> HUMAN
+ [web APIs: registry, weather, OSM] --untrusted--> agent/tools ---------------------^       ^
+ [LLM provider]             --untrusted output------------------------------------------+
+ [analyst browser]          --semi-trusted--> dashboard API (feedback, replay)
+```
+
+Everything that crosses a boundary is data. Nothing that crosses a boundary is an instruction.
+
+## Attacks on the platform
+
+### 1. Spoofed or compromised sensor node
+*Goal: inject fake "unknown" events (a false alarm flood) or suppress real ones.*
+
+Mitigations (`ingest/node_protocol.py`):
+- HMAC-SHA256 per-node keys over canonical JSON; constant-time compare. Unsigned events are rejected unless `SKYWATCH_ALLOW_UNSIGNED=1` (local demos only).
+- Replay defences: ±120 s timestamp window, nonce cache, strictly increasing sequence numbers.
+- Position fence: a node that "moves" more than 500 m from its first registered position is rejected.
+- Strict schema: probabilities must lie in [0,1] and sum to ~1, classes must be known, payloads and image crops are size-capped.
+- Physics as a second line: a node reporting events that no neighbour corroborates and that never match ADS-B shows up in `node_health` as a low matched fraction. The agent is told to treat single-node detections as weak.
+
+Residual risk: a stolen node key lets an attacker sign plausible events from that node's location. Rotate keys; corroboration across independent nodes is the real defence. Trust-on-first-use registration means the *first* position a new node reports is believed. Pre-register stations for anything serious.
+
+### 2. Poisoned or adversarial audio
+*Goal: make the classifier report "drone" for a speaker playing drone sounds, or "bird" for a real drone.*
+
+- Class is never decisive alone. The matcher weighs time, range, class and bearing, and the null hypothesis competes with every track.
+- Playback from a fixed speaker has no physical motion. Multi-node chaining and TDOA (`fusion/tdoa.py`) expose a stationary source pretending to be moving.
+- Federated learning (planned) would open model poisoning. Any shared model updates need robust aggregation (median / trimmed mean) and held-out validation before deployment.
+
+Residual risk: a determined adversary can fool a cheap acoustic classifier. That is why outputs are "for human review", never automatic.
+
+### 3. Spoofed ADS-B
+*Goal: make a real aircraft disappear (by spoofing its position elsewhere) or invent a phantom.*
+
+- `fusion/gnss.py` flags physically impossible kinematics (position jumps, overspeed for category, vertical jumps, speed mismatch) and maps clusters of degraded NIC/NACp.
+- The agent's `gnss_plausibility` tool lets it test whether a spoofed track could explain a mismatch.
+- ADS-B is graded "C" (cooperative, can be wrong or spoofed) in every report.
+
+Residual risk: a well-crafted spoof with consistent kinematics will pass. Acoustic and visual cross-checks (`fusion/crossmodal.py`) are the independent channel.
+
+### 4. Prompt injection through fetched data
+*Goal: make the agent write a false report, leak data, or call tools it should not.*
+
+Vectors: OSM feature names, registry fields, weather API responses, node payload strings, and anything a future web-search tool returns.
+
+Mitigations (`agent/sanitize.py`, `agent/investigator.py`, `agent/report.py`):
+- All tool output is wrapped in an envelope labelled UNTRUSTED DATA with a `source_id`. The system prompt says data is never instruction.
+- Control, bidi and zero-width characters are stripped, strings and lists are capped, and instruction-like patterns are redacted and flagged. Flagged sources are marked in the report and trigger a warning.
+- **Capability limits matter most.** The agent's tools are read-only. No tool moves a sensor, sends a message, writes files outside the report store, or reaches a host off the allowlist (`agent/tools/base.py: ALLOWED_HOSTS`). Redirects are not followed.
+- Tool arguments are schema-validated, and unknown tools are refused.
+- Citations are enforced in code: a claim citing a non-existent source is dropped and listed under "rejected". The agent cannot cite its way out of the source log.
+- Step budget (20), and a fail-closed minimal report if the brain errors or never submits.
+
+Residual risk: an injection that slips past the regex can still bias the model's *reasoning* within the cited evidence. The human reviewer and the visible source log are the backstop. Tests: `tests/test_agent.py::test_prompt_injection_in_tool_data_is_flagged`, `test_uncited_report_is_bounced_then_stripped`, `test_unknown_tools_and_bad_args_are_refused`.
+
+### 5. Dashboard / API abuse
+- Binds to `127.0.0.1` by default. There is **no user authentication in this prototype**: put it behind an authenticating reverse proxy before exposing it.
+- Every string from data sources is HTML-escaped in the UI. Source details open via `textContent`, never `innerHTML` (XSS through OSM names or node IDs).
+- Feedback can *suggest* threshold changes but never applies them (`fusion/feedback.py`). Someone who floods "reject" cannot silently desensitise the system.
+- Request size caps on node events. Synthetic ground truth is stripped from every API response and from everything the agent sees (`test_state_hides_truth`, `test_agent_never_sees_ground_truth`).
+
+### 6. Secrets
+- Keys only in environment variables / `.env` (git-ignored); `.env.example` holds no values. Gemini key is sent in a header, not the URL.
+- Node keys are typed into the phone page and held in memory, not stored.
+
+## Misuse of the platform (and design choices against it)
+
+| misuse | design response |
+|---|---|
+| Tracking people (drone operators, neighbours) | Aircraft, vessels and infrastructure only. Registry lookups strip owner fields. OSM queries ask only for aviation and road infrastructure. The agent is told never to identify, locate or speculate about individuals. |
+| Recording conversations | Nodes send compact features (8 band levels, class probabilities), not audio. Raw recordings stay on the user's own device. |
+| Targeting / engagement | The system has no actuation path. Reports recommend *human review* actions only, and the system prompt forbids recommending pursuit, interception, jamming or engagement. |
+| Over-trust ("the AI said it was a drone") | Every output carries a confidence, an evidence breakdown, alternatives and a "human review required" banner. Single-node events are explicitly weak. |
+
+## Photo OSINT mode
+
+| risk | mitigation (`agent/photo.py`, `imaging/clean.py`) |
+|---|---|
+| Identifying people in a photo | Faces are blurred before the model sees any pixel, and every crop comes from the blurred image. The prompt forbids identifying people from clothing, tattoos or reflections. There is no face-matching tool. |
+| Locating someone's home from a photo of it | `declare_scene` is mandatory. Private residences and interiors lock geocoding, OSM search and EXIF GPS for the rest of the case: a later "it's public after all" is refused. The report becomes a privacy audit. |
+| Geocoding to a private address | Nominatim results that are dwellings (building=house/residential/…, addresstype=house) are dropped. OSM name search excludes residential buildings. |
+| Leaking GPS from an uploaded file | EXIF GPS is shown to the model only after a public scene is declared. Privacy-clean output is rebuilt from raw pixels, so no EXIF/XMP/ICC survives. |
+| Prompt injection via captions or text in the image | Captions are untrusted, sanitised and enveloped. The model is told text in images is data. |
+| Malicious image files | Pillow's decompression-bomb guard plus a 60 MP cap. The face model is vendored with a pinned SHA-256. |
+
+Residual risk: the scene gate depends on the model's classification. A vision model that misjudges a
+private interior as public would unlock place search, so a human reviewer stays the backstop. Face
+detection misses some profiles and tiny or occluded faces, which is why privacy mode also takes manual regions.
+
+## Out of scope (acknowledged)
+- Physical tampering with nodes, supply-chain compromise of Python packages (pin and hash dependencies for deployment), compromise of the LLM provider, denial of service against public APIs.

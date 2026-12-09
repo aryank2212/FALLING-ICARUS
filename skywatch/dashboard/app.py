@@ -1,0 +1,290 @@
+"""Analyst dashboard API + static UI.
+
+Endpoints
+  GET  /                      dashboard (map, timeline, incidents, reports, replay)
+  GET  /node                  phone sensor node (mic + GPS in the browser)
+  GET  /api/time              server clock, for node time sync
+  GET  /api/state             everything the UI draws
+  POST /api/fusion/rerun      replay with new parameters (decision-only params are instant)
+  POST /api/investigate/{id}  run the agent on an incident
+  GET  /api/reports/{id}      fetch a report (json; ?format=md for markdown)
+  POST /api/feedback          confirm / reject / annotate (logged; never auto-applied)
+  GET  /api/feedback/suggest  threshold suggestion from analyst labels
+  POST /api/node/event        signed node event (see ingest/node_protocol.py)
+
+Bind to 127.0.0.1 by default. There is no user auth in this prototype; put it
+behind a reverse proxy with auth before exposing it (see threat model).
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from dataclasses import fields
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+
+from ..agent.brain import make_brain
+from ..agent.investigator import investigate_incident
+from ..fusion.anomaly import build_incidents
+from ..fusion.chaining import build_chains
+from ..fusion.feedback import FeedbackLog, suggest_unknown_threshold
+from ..fusion.matcher import FusionParams, decide, score_event
+from ..ingest.node_protocol import NodeGateway, NodeRejected
+from ..pipeline import FusionOutput, redecide, run_fusion
+
+STATIC = Path(__file__).parent / "static"
+DECISION_ONLY = {"null_prior", "unknown_threshold", "noise_threshold", "noise_override_posterior"}
+
+
+class State:
+    def __init__(self, world: Any, params: FusionParams, data_dir: Path):
+        self.world = world
+        self.params = params
+        self.data_dir = data_dir
+        (data_dir / "reports").mkdir(parents=True, exist_ok=True)
+        self.feedback = FeedbackLog(data_dir / "feedback.jsonl")
+        self.lock = threading.RLock()
+        self.gateway = NodeGateway(stations={s.node_id: s for s in world.stations})
+        self.out: FusionOutput = run_fusion(world.stations, world.tracks, world.events, params)
+        self.status: dict[str, str] = {}  # incident anchor event id -> confirmed | rejected
+        for e in self.feedback.entries():
+            if e.get("verdict") in ("confirm", "reject"):
+                self.status[e["anchor"]] = "confirmed" if e["verdict"] == "confirm" else "rejected"
+
+    def refresh_derived(self) -> None:
+        o = self.out
+        ev = {e.event_id: e for e in self.world.events}
+        st = {s.node_id: s for s in o.stations}
+        o.incidents = build_incidents(o.results, ev, st)
+        tr = {t.icao24: t for t in self.world.tracks}
+        o.chains = build_chains(o.results, tr, o.stations, o.params)
+        for inc in o.incidents:
+            inc.status = self.status.get(inc.event_ids[0], "open")
+
+    def report_path(self, anchor: str, ext: str = "json") -> Path:
+        safe = "".join(c for c in anchor if c.isalnum() or c in "-_")
+        return self.data_dir / "reports" / f"{safe}.{ext}"
+
+
+def _incident(state: State, incident_id: str):
+    inc = next((i for i in state.out.incidents if i.incident_id == incident_id), None)
+    if inc is None:
+        raise HTTPException(404, f"no incident {incident_id}")
+    return inc
+
+
+def create_app(world: Any, params: FusionParams | None = None, data_dir: str | Path = "data/runtime",
+               brain_kind: str | None = None) -> FastAPI:
+    state = State(world, params or FusionParams(), Path(data_dir))
+    state.refresh_derived()
+    app = FastAPI(title="SKYWATCH", docs_url="/api/docs")
+    app.state.sky = state
+
+    @app.get("/")
+    def index() -> FileResponse:
+        return FileResponse(STATIC / "index.html")
+
+    @app.get("/node")
+    def node_page() -> FileResponse:
+        return FileResponse(STATIC / "node.html")
+
+    @app.get("/api/time")
+    def server_time() -> dict[str, float]:
+        return {"t": time.time()}
+
+    @app.get("/api/state")
+    def get_state() -> JSONResponse:
+        with state.lock:
+            o = state.out
+            reports = {p.stem for p in (state.data_dir / "reports").glob("*.json")}
+            evs = [{**e.to_dict(), "truth": None} for e in state.world.events]  # never ship truth to the UI by default
+            incidents = [{**i.to_dict(), "has_report": i.event_ids[0] in reports} for i in o.incidents]
+            payload = {
+                **o.to_dict(), "incidents": incidents, "events": evs,
+                "tracks": [t.to_dict(max_points=80) for t in state.world.tracks],
+                "t_range": [min((e.t_obs for e in state.world.events), default=time.time() - 3600),
+                            max((e.t_obs for e in state.world.events), default=time.time())],
+                "synthetic": bool(getattr(state.world, "context", {}).get("synthetic")),
+            }
+        return JSONResponse(payload)
+
+    @app.post("/api/fusion/rerun")
+    async def rerun(req: Request) -> dict[str, Any]:
+        body = await req.json()
+        allowed = {f.name for f in fields(FusionParams)}
+        with state.lock:
+            cur = state.params.to_dict()
+            # only real changes count, so resending unchanged sliders keeps the instant path
+            changes = {k: v for k, v in body.items() if k in allowed and not isinstance(cur.get(k), dict)
+                       and v != cur.get(k)}
+            p = FusionParams.from_dict({**state.params.to_dict(), **changes})
+            t = time.perf_counter()
+            if set(changes) <= DECISION_ONLY and state.out.scored:
+                state.out.results = redecide(state.out.scored, p)
+                state.out.params = p
+                mode = "decision-only"
+            else:
+                state.out = run_fusion(state.world.stations, state.world.tracks, state.world.events, p)
+                mode = "full"
+            state.params = p
+            state.refresh_derived()
+            return {"mode": mode, "ms": round((time.perf_counter() - t) * 1000, 1), "params": p.to_dict(),
+                    "counts": {s: sum(r.status == s for r in state.out.results) for s in ("matched", "unknown", "noise")}}
+
+    @app.post("/api/investigate/{incident_id}")
+    def investigate(incident_id: str) -> dict[str, Any]:
+        with state.lock:
+            inc = _incident(state, incident_id)
+            out, world = state.out, state.world
+        try:
+            brain = make_brain(brain_kind)
+        except RuntimeError as e:
+            raise HTTPException(400, str(e))
+        rep = investigate_incident(inc, out, world, brain=brain)
+        d = rep.to_dict()
+        state.report_path(inc.event_ids[0]).write_text(json.dumps(d))
+        state.report_path(inc.event_ids[0], "md").write_text(rep.markdown())
+        return d
+
+    @app.get("/api/reports/{incident_id}", response_model=None)
+    def get_report(incident_id: str, format: str = "json") -> JSONResponse | PlainTextResponse:
+        with state.lock:
+            inc = _incident(state, incident_id)
+        p = state.report_path(inc.event_ids[0], "md" if format == "md" else "json")
+        if not p.exists():
+            raise HTTPException(404, "no report yet; POST /api/investigate/{id}")
+        return PlainTextResponse(p.read_text()) if format == "md" else JSONResponse(json.loads(p.read_text()))
+
+    @app.post("/api/feedback")
+    async def feedback(req: Request) -> dict[str, Any]:
+        b = await req.json()
+        verdict = b.get("verdict")
+        if verdict not in ("confirm", "reject", "annotate"):
+            raise HTTPException(400, "verdict must be confirm | reject | annotate")
+        note = str(b.get("note", ""))[:2000]
+        with state.lock:
+            inc = _incident(state, str(b.get("incident_id", "")))
+            anchor = inc.event_ids[0]
+            entry = state.feedback.add({"incident_id": inc.incident_id, "anchor": anchor, "verdict": verdict,
+                                        "note": note, "label": str(b.get("label", ""))[:80],
+                                        "p_unknown": inc.max_p_unknown, "acoustic_class": inc.acoustic_class,
+                                        "params": {k: getattr(state.params, k) for k in DECISION_ONLY}})
+            if verdict in ("confirm", "reject"):
+                state.status[anchor] = "confirmed" if verdict == "confirm" else "rejected"
+            if note:
+                inc.analyst_notes.append(note)
+            state.refresh_derived()
+            rp = state.report_path(anchor)
+            if rp.exists() and verdict != "annotate":
+                d = json.loads(rp.read_text())
+                d["analyst_verdict"] = verdict
+                rp.write_text(json.dumps(d))
+        return entry
+
+    @app.get("/api/feedback/suggest")
+    def suggest() -> dict[str, Any]:
+        return suggest_unknown_threshold(state.feedback.entries(), state.params.unknown_threshold)
+
+    # ------------------------------------------------------------ photo OSINT
+    photos_dir = state.data_dir / "photos"
+
+    async def _upload(req: Request) -> tuple[dict[str, Any], Path, Any]:
+        import base64
+        import binascii
+        import hashlib
+        from ..agent.photo import PhotoSettings
+        raw = await req.body()
+        if len(raw) > 30_000_000:
+            raise HTTPException(413, "image too large (max ~20 MB)")
+        try:
+            b = json.loads(raw)
+            data = base64.b64decode(str(b.get("image_b64", "")).split(",")[-1], validate=True)
+        except (json.JSONDecodeError, binascii.Error, ValueError):
+            raise HTTPException(400, "send JSON with image_b64")
+        if not data[:3] == b"\xff\xd8\xff" and not data[:8] == b"\x89PNG\r\n\x1a\n" and not data[:4] == b"RIFF":
+            raise HTTPException(415, "JPEG, PNG or WebP only")
+        sha = hashlib.sha256(data).hexdigest()
+        up = photos_dir / "uploads"
+        up.mkdir(parents=True, exist_ok=True)
+        path = up / f"{sha[:16]}.img"  # never trust the client filename for paths
+        path.write_bytes(data)
+        return b, path, PhotoSettings.from_dict(b.get("settings"))
+
+    @app.post("/api/photo/clean")
+    async def photo_clean(req: Request) -> dict[str, Any]:
+        import base64
+        import io
+        from ..imaging.clean import privacy_clean, save_export
+        from ..imaging.core import load
+        b, path, st = await _upload(req)
+        try:
+            im, md = load(path)
+        except Exception as e:
+            raise HTTPException(400, f"cannot read image: {type(e).__name__}")
+        regions = [(r["x0"], r["y0"], r["x1"], r["y1"]) for r in (b.get("regions") or [])
+                   if all(isinstance(r.get(k), (int, float)) and 0 <= r[k] <= 1 for k in ("x0", "y0", "x1", "y1"))]
+        r = privacy_clean(im, list(md.fields), regions, blur_faces=st.blur_faces_export)
+        buf = io.BytesIO()
+        kept = save_export(r, buf, md.raw_gps_ifd, keep_gps=not st.strip_gps_export)
+        return {"image_b64": base64.b64encode(buf.getvalue()).decode(), "faces_blurred": r.faces_blurred,
+                "regions_blurred": r.regions_blurred, "metadata_removed": r.metadata_removed,
+                "gps_present": md.has_gps, "gps_kept": kept, "settings": st.__dict__}
+
+    @app.post("/api/photo/investigate")
+    async def photo_investigate(req: Request) -> dict[str, Any]:
+        from starlette.concurrency import run_in_threadpool
+        from ..agent.photo import investigate_photo
+        b, path, st = await _upload(req)
+        caps = [str(c)[:4000] for c in (b.get("captions") or []) if str(c).strip()][:10]
+        try:
+            brain = make_brain(brain_kind)
+        except RuntimeError as e:
+            raise HTTPException(400, str(e))
+        case_dir = photos_dir / path.stem
+        rep = await run_in_threadpool(investigate_photo, path, caps, brain, False, case_dir, 20, st)
+        d = rep.to_dict()
+        d["artifact_urls"] = [f"/api/photo/artifact/{path.stem}/{Path(a).name}" for a in rep.artifacts]
+        return d
+
+    @app.get("/api/photo/artifact/{case}/{name}")
+    def photo_artifact(case: str, name: str) -> FileResponse:
+        if not (case.isalnum() and name.replace(".", "").replace("_", "").replace("-", "").isalnum()):
+            raise HTTPException(400, "bad path")
+        p = (photos_dir / case / name).resolve()
+        if not p.is_file() or photos_dir.resolve() not in p.parents or p.suffix not in (".jpg", ".md", ".json"):
+            raise HTTPException(404, "not found")
+        return FileResponse(p)
+
+    @app.post("/api/node/event")
+    async def node_event(req: Request) -> dict[str, Any]:
+        raw = await req.body()
+        if len(raw) > 128_000:
+            raise HTTPException(413, "payload too large")
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            raise HTTPException(400, "invalid JSON")
+        with state.lock:
+            try:
+                ev, st = state.gateway.verify(payload)
+            except NodeRejected as e:
+                raise HTTPException(403, f"rejected: {e}")
+            if st.node_id not in {s.node_id for s in state.out.stations}:
+                state.world.stations.append(st)
+                state.out.stations.append(st)
+            state.world.events.append(ev)
+            st_cal = next(s for s in state.out.stations if s.node_id == st.node_id)
+            cands = score_event(ev, st_cal, state.world.tracks, state.params)
+            r = decide(ev, cands, state.params)
+            state.out.scored[ev.event_id] = (ev, cands)  # so decision-only replays keep live events
+            state.out.results.append(r)
+            state.refresh_derived()
+            return {"accepted": True, "event_id": ev.event_id, "status": r.status, "confidence": r.confidence,
+                    "acoustic_class": r.acoustic_class, "icao24": r.icao24}
+
+    return app

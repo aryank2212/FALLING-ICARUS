@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SKYWATCH · unidentified event triage</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #131a22; --panel-2: #18212b; --line: #243040; --text: #d7dee7; --dim: #8593a3;
+    --matched: #4fb3a9; --unknown: #ff5d5d; --noise: #6b7685; --warn: #e8b04a; --accent: #9ab8ff;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { height: 48px; display: flex; align-items: center; gap: 16px; padding: 0 16px;
+    border-bottom: 1px solid var(--line); background: var(--panel); }
+  .brand { font-weight: 700; letter-spacing: .14em; font-size: 13px; }
+  .brand small { color: var(--dim); font-weight: 500; letter-spacing: .08em; margin-left: 8px; }
+  .chips { display: flex; gap: 8px; margin-left: auto; align-items: center; }
+  .chip { font: 12px var(--mono); padding: 3px 8px; border: 1px solid var(--line); border-radius: 4px; color: var(--dim); }
+  .chip b { color: var(--text); font-weight: 600; }
+  .chip.syn { color: var(--warn); border-color: #5a4720; }
+  .chip.passive { color: var(--accent); border-color: #2c3b5c; }
+  main { display: grid; grid-template-columns: 1fr 440px; height: calc(100% - 48px - 64px); }
+  #map { height: 100%; background: #0a0e13; }
+  aside { border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  nav { display: flex; border-bottom: 1px solid var(--line); }
+  nav button { flex: 1; background: none; border: 0; color: var(--dim); padding: 11px 0; font: inherit; cursor: pointer;
+    border-bottom: 2px solid transparent; }
+  nav button.on { color: var(--text); border-bottom-color: var(--accent); }
+  nav button:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .pane { overflow: auto; flex: 1; padding: 12px; display: none; }
+  .pane.on { display: block; }
+  footer { height: 64px; border-top: 1px solid var(--line); background: var(--panel); display: flex; align-items: center;
+    gap: 12px; padding: 0 16px; }
+  footer input[type=range] { flex: 1; accent-color: var(--accent); }
+  .clock { font: 13px var(--mono); min-width: 190px; }
+  .dark-tiles { filter: invert(1) hue-rotate(180deg) brightness(.78) contrast(.92) saturate(.35); }
+  select, button.btn, input[type=number], input.text, textarea { background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 4px; padding: 6px 10px; font: inherit; }
+  button.btn { cursor: pointer; }
+  button.btn:hover { border-color: var(--accent); }
+  button.btn.primary { background: #233455; border-color: #3a5487; }
+  button.btn.ok { border-color: #2d6b63; } button.btn.bad { border-color: #7a3434; }
+  .card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
+  .card:hover { border-color: #38506e; }
+  .card.sel { border-color: var(--accent); }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .spacer { flex: 1; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .dim { color: var(--dim); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+  .tag { font: 11px var(--mono); padding: 1px 6px; border-radius: 3px; border: 1px solid var(--line); color: var(--dim); }
+  .tag.unknown { color: var(--unknown); border-color: #6a2b2b; } .tag.matched { color: var(--matched); border-color: #24514c; }
+  .tag.noise { color: var(--noise); } .tag.confirmed { color: var(--unknown); border-color: var(--unknown); }
+  .tag.rejected { color: var(--dim); text-decoration: line-through; } .tag.warn { color: var(--warn); border-color: #5a4720; }
+  .bar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 6px; }
+  .bar i { display: block; height: 100%; background: var(--unknown); }
+  h3 { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin: 16px 0 8px; font-weight: 600; }
+  h3:first-child { margin-top: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 500; }
+  td.num, th.num { text-align: right; font-family: var(--mono); }
+  .src { font: 11px var(--mono); color: var(--accent); background: #1a2440; border: 1px solid #2c3b5c; border-radius: 3px;
+    padding: 0 4px; margin: 0 2px; cursor: pointer; }
+  .src:hover { background: #22305a; }
+  .banner { border: 1px solid #5a4720; background: #241d0f; color: #f0d59a; padding: 8px 10px; border-radius: 5px; margin-bottom: 10px; font-size: 12px; }
+  .param { margin-bottom: 12px; }
+  .param label { display: flex; justify-content: space-between; margin-bottom: 4px; }
+  .param input[type=range] { width: 100%; accent-color: var(--accent); }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; width: min(760px, 92vw);
+    max-height: 84vh; padding: 0; }
+  dialog::backdrop { background: rgba(0,0,0,.55); }
+  dialog .hd { display: flex; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  dialog .bd { padding: 14px 16px; overflow: auto; max-height: calc(84vh - 50px); }
+  pre { background: #0a0e13; border: 1px solid var(--line); border-radius: 5px; padding: 10px; overflow: auto; font: 11.5px var(--mono);
+    white-space: pre-wrap; word-break: break-word; }
+  .hyp-supported { color: var(--text); } .hyp-ruled_out { color: var(--dim); text-decoration: line-through; } .hyp-open { color: var(--warn); }
+  .leaflet-container { font: inherit; }
+  .leaflet-tooltip { background: var(--panel); color: var(--text); border: 1px solid var(--line); }
+  .empty { color: var(--dim); padding: 24px 8px; text-align: center; }
+  .toggle { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .sw { flex: none; width: 34px; height: 20px; border-radius: 10px; background: #2a3442; position: relative; margin-top: 1px;
+    transition: background .15s ease; }
+  .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%;
+    background: #c9d3de; transition: transform .15s ease; }
+  .toggle input:checked + .sw { background: #3a5487; }
+  .toggle input:checked + .sw::after { transform: translateX(14px); background: #fff; }
+  .toggle input:focus-visible + .sw { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .toggle b { font-weight: 600; display: block; } .toggle small { color: var(--dim); display: block; font-size: 12px; }
+  .state { font: 11px var(--mono); margin-left: auto; color: var(--dim); flex: none; padding-top: 2px; }
+  .locked { font-size: 12px; color: var(--dim); background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px;
+    padding: 8px 10px; margin: 10px 0; }
+  .locked li { margin: 2px 0; }
+  .drop { border: 1px dashed #38506e; border-radius: 6px; padding: 14px; text-align: center; color: var(--dim); cursor: pointer; }
+  .drop:hover, .drop.over { border-color: var(--accent); color: var(--text); }
+  .thumb { max-width: 100%; border-radius: 5px; border: 1px solid var(--line); display: block; margin-top: 8px; }
+  textarea.text { width: 100%; min-height: 64px; resize: vertical; }
+  @media (prefers-reduced-motion: reduce) { .sw, .sw::after { transition: none; } }
+  @media (prefers-reduced-motion: no-preference) {
+    .pulse { animation: pulse 2s ease-out infinite; }
+    @keyframes pulse { 0% { stroke-opacity: .9; } 100% { stroke-opacity: .15; } }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">SKYWATCH<small>FALLING-ICARUS</small></div>
+  <div class="chips">
+    <span class="chip passive" title="The system observes and reports only">passive · observe only · human review required</span>
+    <span class="chip syn" id="synChip" hidden>SYNTHETIC DATA</span>
+    <span class="chip"><span class="dot" style="background:var(--matched)"></span> matched <b id="cM">0</b></span>
+    <span class="chip"><span class="dot" style="background:var(--unknown)"></span> unknown <b id="cU">0</b></span>
+    <span class="chip"><span class="dot" style="background:var(--noise)"></span> noise <b id="cN">0</b></span>
+  </div>
+</header>
+<main>
+  <div id="map" role="application" aria-label="Airspace map"></div>
+  <aside>
+    <nav role="tablist">
+      <button class="on" data-pane="incidents" role="tab">Triage</button>
+      <button data-pane="timeline" role="tab">Timeline</button>
+      <button data-pane="replay" role="tab">Replay</button>
+      <button data-pane="integrity" role="tab">Integrity</button>
+      <button data-pane="photo" role="tab">Photo</button>
+    </nav>
+    <section class="pane on" id="incidents"></section>
+    <section class="pane" id="timeline"></section>
+    <section class="pane" id="replay"></section>
+    <section class="pane" id="integrity"></section>
+    <section class="pane" id="photo"></section>
+  </aside>
+</main>
+<footer>
+  <button class="btn" id="play" aria-label="Play">▶</button>
+  <span class="clock" id="clock">--</span>
+  <input type="range" id="scrub" min="0" max="1000" value="1000" aria-label="Time">
+  <label class="dim">window
+    <select id="win"><option value="300">5 min</option><option value="900" selected>15 min</option>
+      <option value="3600">1 h</option><option value="1e9">all</option></select></label>
+</footer>
+<dialog id="dlg"><div class="hd"><b id="dlgTitle"></b><span class="spacer"></span><button class="btn" onclick="dlg.close()">Close</button></div>
+  <div class="bd" id="dlgBody"></div></dialog>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtT = t => new Date(t * 1000).toISOString().slice(11, 19) + "Z";
+const fmtP = p => (p == null ? "–" : (+p).toFixed(2));
+const COLORS = { matched: "#4fb3a9", unknown: "#ff5d5d", noise: "#6b7685" };
+let S = null, report = null, selInc = null, playing = null;
+
+const map = L.map("map", { zoomControl: true, preferCanvas: true });
+// Standard OSM tiles (free, no key; light use per the OSM tile policy), darkened with a CSS filter.
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 18,
+  className: "dark-tiles" }).addTo(map);
+const layers = { tracks: L.layerGroup().addTo(map), events: L.layerGroup().addTo(map),
+  stations: L.layerGroup().addTo(map), inc: L.layerGroup().addTo(map), gnss: L.layerGroup().addTo(map) };
+L.control.layers(null, { "ADS-B tracks": layers.tracks, "Acoustic events": layers.events, "Sensor nodes": layers.stations,
+  "Incidents": layers.inc, "GNSS integrity": layers.gnss }, { collapsed: true }).addTo(map);
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button, .pane").forEach(x => x.classList.remove("on"));
+  b.classList.add("on"); $("#" + b.dataset.pane).classList.add("on");
+});
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+}
+const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+
+async function load(fit) {
+  S = await api("/api/state");
+  S.ev = Object.fromEntries(S.events.map(e => [e.event_id, e]));
+  S.res = Object.fromEntries(S.results.map(r => [r.event_id, r]));
+  S.st = Object.fromEntries(S.stations.map(s => [s.node_id, s]));
+  S.gflag = Object.fromEntries(S.gnss.map(g => [g.icao24, g]));
+  $("#synChip").hidden = !S.synthetic;
+  const c = s => S.results.filter(r => r.status === s).length;
+  $("#cM").textContent = c("matched"); $("#cU").textContent = c("unknown"); $("#cN").textContent = c("noise");
+  if (fit && S.stations.length) map.fitBounds(L.latLngBounds(S.stations.map(s => [s.lat, s.lon])).pad(1.6));
+  renderIncidents(); renderReplay(); renderIntegrity(); draw();
+}
+
+function curT() { const [a, b] = S.t_range; return a + (b - a) * $("#scrub").value / 1000; }
+function win() { return +$("#win").value; }
+
+function draw() {
+  if (!S) return;
+  const t = curT(), w = win();
+  $("#clock").textContent = fmtT(t) + "  ·  " + (w > 1e8 ? "all" : (w / 60) + " min");
+  Object.values(layers).forEach(l => l.clearLayers());
+  for (const s of S.stations) {
+    L.circleMarker([s.lat, s.lon], { radius: 7, color: "#9ab8ff", weight: 2, fillColor: "#0d1117", fillOpacity: 1 })
+      .bindTooltip(`<b>${esc(s.node_id)}</b><br>clock offset ${(+s.clock_offset_s).toFixed(2)} s${s.has_bearing ? "<br>bearing-capable" : ""}`)
+      .addTo(layers.stations);
+  }
+  for (const tr of S.tracks) {
+    const pts = tr.points.filter(p => p.t >= t - w && p.t <= t);
+    if (pts.length < 2) continue;
+    const flagged = S.gflag[tr.icao24] && S.gflag[tr.icao24].plausibility < 0.8;
+    L.polyline(pts.map(p => [p.lat, p.lon]), { color: flagged ? "#e8b04a" : "#5a7fa8", weight: flagged ? 2 : 1.3,
+      opacity: .75, dashArray: flagged ? "4 4" : null }).bindTooltip(
+      `<span class="mono">${esc(tr.icao24)}</span> ${esc(tr.callsign)} · ${esc(tr.category || "no category")}${flagged ? "<br>⚠ GNSS plausibility " + S.gflag[tr.icao24].plausibility : ""}`)
+      .addTo(layers.tracks);
+    const last = pts[pts.length - 1];
+    L.circleMarker([last.lat, last.lon], { radius: 2.5, color: flagged ? "#e8b04a" : "#9ab8ff", weight: 1, fillOpacity: 1 }).addTo(layers.tracks);
+  }
+  for (const e of S.events) {
+    if (e.t_obs < t - w || e.t_obs > t) continue;
+    const r = S.res[e.event_id], s = S.st[e.node_id];
+    if (!r || !s) continue;
+    const col = COLORS[r.status];
+    const c = r.candidates[0];
+    if (r.status === "matched" && c && c.emit_lat != null) {
+      // where the sound was emitted (back-corrected for travel delay), not where the aircraft is now
+      L.polyline([[s.lat, s.lon], [c.emit_lat, c.emit_lon]], { color: col, weight: 1, opacity: .6, dashArray: "2 3" }).addTo(layers.events);
+      L.circleMarker([c.emit_lat, c.emit_lon], { radius: 3, color: col, fillOpacity: .9 })
+        .bindTooltip(`sound emitted here, heard ${c.sound_delay_s}s later`).addTo(layers.events);
+    }
+    const m = L.circleMarker([s.lat, s.lon], { radius: r.status === "unknown" ? 16 : 11, color: col, weight: r.status === "noise" ? 1 : 2,
+      fill: false, className: r.status === "unknown" ? "pulse" : "" });
+    m.bindTooltip(`${esc(e.event_id)} · ${esc(r.status)} · ${esc(r.acoustic_class)}`).on("click", () => showEvent(e.event_id));
+    m.addTo(layers.events);
+    if (e.bearing_deg != null) {
+      const d = 2500, rad = e.bearing_deg * Math.PI / 180;
+      const end = [s.lat + d * Math.cos(rad) / 111320, s.lon + d * Math.sin(rad) / (111320 * Math.cos(s.lat * Math.PI / 180))];
+      L.polyline([[s.lat, s.lon], end], { color: col, weight: 1, opacity: .5 }).addTo(layers.events);
+    }
+  }
+  for (const i of S.incidents) {
+    if (i.t_first > t || i.t_last < t - w) continue;
+    L.circle([i.lat, i.lon], { radius: i.corroborated ? 900 : 500, color: "#ff5d5d", weight: selInc === i.incident_id ? 3 : 1,
+      fillOpacity: .06 }).bindTooltip(`${esc(i.incident_id)} · ${esc(i.acoustic_class)} · priority ${i.priority}`)
+      .on("click", () => openIncident(i.incident_id)).addTo(layers.inc);
+  }
+  for (const c of S.interference) {
+    L.rectangle([[c.lat - .05, c.lon - .05], [c.lat + .05, c.lon + .05]], { color: "#e8b04a", weight: 1, fillOpacity: .12 })
+      .bindTooltip(`GNSS interference? ${c.n_aircraft_degraded}/${c.n_aircraft_total} aircraft degraded`).addTo(layers.gnss);
+  }
+  renderTimeline();
+}
+
+function renderIncidents() {
+  const el = $("#incidents");
+  const open = S.incidents.filter(i => i.status === "open").length;
+  let h = `<h3>Unidentified event triage · ${S.incidents.length} incidents, ${open} awaiting review</h3>`;
+  if (!S.incidents.length) h += `<div class="empty">No unidentified events. Everything heard matched ADS-B or was classed as noise.</div>`;
+  for (const i of S.incidents) {
+    h += `<div class="card ${selInc === i.incident_id ? "sel" : ""}" data-inc="${esc(i.incident_id)}">
+      <div class="row"><b class="mono">${esc(i.incident_id)}</b><span class="tag unknown">${esc(i.acoustic_class)}</span>
+        ${i.corroborated ? '<span class="tag warn">multi-node</span>' : ""}
+        ${i.status !== "open" ? `<span class="tag ${esc(i.status)}">${esc(i.status)}</span>` : ""}
+        <span class="spacer"></span><span class="mono dim">${fmtT(i.t_first)}</span></div>
+      <div class="dim" style="margin-top:4px">${esc(i.node_ids.join(", "))} · ${i.event_ids.length} event(s) · p(unknown) ${fmtP(i.max_p_unknown)}
+        ${i.has_report ? " · report ready" : ""}</div>
+      <div class="bar" title="priority ${i.priority}"><i style="width:${Math.round(i.priority * 100)}%"></i></div></div>`;
+  }
+  el.innerHTML = h;
+  el.querySelectorAll("[data-inc]").forEach(c => c.onclick = () => openIncident(c.dataset.inc));
+}
+
+async function openIncident(id) {
+  selInc = id; renderIncidents();
+  const i = S.incidents.find(x => x.incident_id === id);
+  const sv = S.t_range[1] > S.t_range[0] ? (i.t_last - S.t_range[0]) / (S.t_range[1] - S.t_range[0]) * 1000 : 1000;
+  $("#scrub").value = Math.min(1000, Math.round(sv) + 5); map.panTo([i.lat, i.lon]); draw();
+  report = null;
+  if (i.has_report) { try { report = await api(`/api/reports/${encodeURIComponent(id)}`); } catch (_) {} }
+  showReport(i);
+}
+
+function srcChips(ids) { return (ids || []).map(s => `<span class="src" data-src="${esc(s)}">${esc(s)}</span>`).join(""); }
+
+function showReport(i) {
+  $("#dlgTitle").textContent = `${i.incident_id} · ${i.acoustic_class} · ${i.node_ids.join(", ")}`;
+  let h = `<div class="banner">Hypothesis, not a determination. A human confirms or rejects. Every statement links to a logged source.</div>`;
+  h += `<div class="row" style="margin-bottom:10px">
+    <button class="btn primary" id="inv">${report ? "Re-run investigation" : "Investigate with agent"}</button>
+    <span class="spacer"></span>
+    <button class="btn ok" data-v="confirm">Confirm unknown</button><button class="btn bad" data-v="reject">Reject</button></div>
+    <div class="row" style="margin-bottom:12px"><input id="note" placeholder="annotate (e.g. 'neighbour flying a DJI', 'wind gust')"
+      style="flex:1" class="text" aria-label="Annotation"><button class="btn" data-v="annotate">Annotate</button></div>
+    <div id="fbmsg" class="dim"></div>`;
+  h += `<h3>Events</h3><table><tr><th>event</th><th>node</th><th>time</th><th>class</th><th class="num">p(aircraft)</th><th class="num">p(unknown)</th></tr>`;
+  for (const id of i.event_ids) { const r = S.res[id], e = S.ev[id];
+    h += `<tr style="cursor:pointer" data-ev="${esc(id)}"><td class="mono">${esc(id)}</td><td>${esc(e.node_id)}</td><td class="mono">${fmtT(e.t_obs)}</td>
+      <td>${esc(r.acoustic_class)}</td><td class="num">${fmtP(r.p_aircraft)}</td><td class="num">${fmtP(r.p_unknown)}</td></tr>`; }
+  h += `</table>`;
+  if (report) {
+    const R = report;
+    h += `<h3>Agent report · ${esc(R.brain)} · ${R.latency_s}s ${R.analyst_verdict ? "· analyst: " + esc(R.analyst_verdict) : ""}</h3>
+      <p>${esc(R.summary)}</p><p><b>Leading:</b> ${esc(R.classification)} <span class="mono">(${fmtP(R.confidence)})</span></p>`;
+    if (R.warnings.length) h += `<div class="banner">⚠ ${R.warnings.map(esc).join("<br>⚠ ")}</div>`;
+    h += `<h3>Hypotheses</h3><table><tr><th>hypothesis</th><th>status</th><th class="num">conf.</th><th>sources</th></tr>`;
+    for (const x of [...R.hypotheses].sort((a, b) => b.confidence - a.confidence))
+      h += `<tr><td class="hyp-${esc(x.status)}"><b>${esc(x.label)}</b><div class="dim">${esc(x.reasoning)}</div></td><td>${esc(x.status.replace("_", " "))}</td>
+        <td class="num">${fmtP(x.confidence)}</td><td>${srcChips(x.source_ids)}</td></tr>`;
+    h += `</table><h3>Timeline</h3><table>`;
+    for (const x of R.timeline) h += `<tr><td class="mono">${fmtT(x.t)}</td><td>${esc(x.text)}</td><td>${srcChips(x.source_ids)}</td></tr>`;
+    h += `</table><h3>Evidence</h3><table>`;
+    for (const x of R.claims) h += `<tr><td>${esc(x.text)}</td><td class="num">${fmtP(x.confidence)}</td><td>${srcChips(x.source_ids)}</td></tr>`;
+    h += `</table><h3>Open questions</h3><ul>${R.open_questions.map(q => `<li>${esc(q)}</li>`).join("")}</ul>`;
+    h += `<h3>Source log</h3><table><tr><th>id</th><th>tool</th><th>grade</th><th>origin</th></tr>`;
+    for (const [k, s] of Object.entries(R.sources))
+      h += `<tr><td>${srcChips([k])}</td><td>${esc(s.tool)}</td><td class="mono">${esc(s.grade)}${s.injection_suspected ? " ⚠" : ""}</td><td class="mono dim">${esc(s.origin)}</td></tr>`;
+    h += `</table>`;
+    if (R.rejected_uncited.length) h += `<h3>Rejected (uncited)</h3><ul>${R.rejected_uncited.map(x => `<li class="dim"><s>${esc(x.text)}</s></li>`).join("")}</ul>`;
+    h += `<p><a href="/api/reports/${encodeURIComponent(i.incident_id)}?format=md" target="_blank" style="color:var(--accent)">Markdown export</a></p>`;
+  }
+  $("#dlgBody").innerHTML = h;
+  if (!dlg.open) dlg.showModal();
+  $("#inv").onclick = async () => { $("#inv").disabled = true; $("#inv").textContent = "Investigating…";
+    try { report = await post(`/api/investigate/${encodeURIComponent(i.incident_id)}`); await load(); showReport(S.incidents.find(x => x.incident_id === i.incident_id) || i); }
+    catch (e) { $("#fbmsg").textContent = "Agent error: " + e.message; $("#inv").disabled = false; } };
+  $("#dlgBody").querySelectorAll("[data-v]").forEach(b => b.onclick = async () => {
+    await post("/api/feedback", { incident_id: i.incident_id, verdict: b.dataset.v, note: $("#note").value });
+    $("#fbmsg").textContent = `Logged: ${b.dataset.v}. Feedback informs threshold suggestions; it never changes thresholds by itself.`;
+    await load(); });
+  $("#dlgBody").querySelectorAll("[data-src]").forEach(b => b.onclick = () => showSource(b.dataset.src));
+  $("#dlgBody").querySelectorAll("[data-ev]").forEach(b => b.onclick = () => showEvent(b.dataset.ev));
+}
+
+function showSource(id) {
+  const s = report && report.sources[id]; if (!s) return;
+  const w = window.open("", "_blank", "width=720,height=640");
+  if (!w) return;
+  w.document.title = `${id} · ${s.tool}`;
+  const pre = w.document.createElement("pre");  // textContent: untrusted data never becomes markup
+  pre.style.cssText = "font:12px ui-monospace,monospace;white-space:pre-wrap;background:#0d1117;color:#d7dee7;padding:16px;margin:0;min-height:100vh";
+  pre.textContent = `${id}  tool=${s.tool}  grade=${s.grade}  origin=${s.origin}\nlogged ${new Date(s.timestamp * 1000).toISOString()}\nargs ${JSON.stringify(s.args)}\n` +
+    (s.injection_suspected ? "\n!! instruction-like text was found in this source and redacted before the model saw it\n" : "") +
+    "\n" + JSON.stringify(s.data, null, 2);
+  w.document.body.style.margin = "0"; w.document.body.appendChild(pre);
+}
+
+function showEvent(id) {
+  const e = S.ev[id], r = S.res[id];
+  $("#dlgTitle").textContent = `${id} · ${r.status}`;
+  let h = `<p>${esc(e.node_id)} at <span class="mono">${fmtT(e.t_obs)}</span> · SNR ${esc(e.snr_db)} dB · class <b>${esc(r.acoustic_class)}</b>
+    · p(aircraft) ${fmtP(r.p_aircraft)} · p(unknown) ${fmtP(r.p_unknown)} · confidence ${fmtP(r.confidence)}</p>`;
+  if (r.notes.length) h += `<ul>${r.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>`;
+  h += `<h3>Acoustic class probabilities</h3><table>${Object.entries(e.class_probs).sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${fmtP(v)}</td><td style="width:60%"><div class="bar"><i style="width:${v * 100}%;background:var(--accent)"></i></div></td></tr>`).join("")}</table>`;
+  h += `<h3>Candidate ADS-B tracks (evidence breakdown)</h3>`;
+  if (!r.candidates.length) h += `<div class="empty">No ADS-B track within range.</div>`;
+  else {
+    h += `<table><tr><th>icao24</th><th class="num">posterior</th><th class="num">Δt (s)</th><th class="num">σt</th><th class="num">CPA km</th>
+      <th class="num">delay s</th><th class="num">ll time</th><th class="num">ll range</th><th class="num">ll class</th><th class="num">ll brg</th></tr>`;
+    for (const c of r.candidates) h += `<tr><td class="mono">${esc(c.icao24)} <span class="dim">${esc(c.expected_class || "?")}</span></td>
+      <td class="num">${fmtP(c.posterior)}</td><td class="num">${c.dt_s}</td><td class="num">${c.sigma_t_s}</td><td class="num">${(c.cpa_range_m / 1000).toFixed(1)}</td>
+      <td class="num">${c.sound_delay_s}</td><td class="num">${c.ll_time}</td><td class="num">${c.ll_range}</td><td class="num">${c.ll_class}</td><td class="num">${c.ll_bearing}</td></tr>`;
+    h += `</table><p class="dim">Null hypothesis "no ADS-B source" log-likelihood ${r.null_log_likelihood}. Δt is observed loudness peak minus the predicted peak
+      (closest approach + sound travel time). Delay is the sound travel time back-corrected from ADS-B range.</p>`;
+  }
+  $("#dlgBody").innerHTML = h;
+  if (!dlg.open) dlg.showModal();
+}
+
+function renderTimeline() {
+  const t = curT(), w = win();
+  const rows = S.events.filter(e => e.t_obs <= t && e.t_obs >= t - w).sort((a, b) => b.t_obs - a.t_obs).slice(0, 200);
+  let h = `<h3>Events in window · ${rows.length}</h3>`;
+  if (!rows.length) h += `<div class="empty">No events in this window. Drag the time slider or widen the window.</div>`;
+  for (const e of rows) { const r = S.res[e.event_id]; if (!r) continue;
+    h += `<div class="card" data-ev="${esc(e.event_id)}"><div class="row"><span class="dot" style="background:${COLORS[r.status]}"></span>
+      <span class="mono">${fmtT(e.t_obs)}</span><span>${esc(e.node_id)}</span><span class="tag ${esc(r.status)}">${esc(r.status)}</span>
+      <span class="spacer"></span><span>${esc(r.acoustic_class)}</span></div>
+      <div class="dim" style="margin-top:3px">${r.status === "matched" ? `→ <span class="mono">${esc(r.icao24)}</span> ${esc(r.callsign || "")} · posterior ${fmtP(r.confidence)}`
+        : r.status === "unknown" ? `no ADS-B match · p(unknown) ${fmtP(r.p_unknown)}` : `noise · p(aircraft) ${fmtP(r.p_aircraft)}`}</div></div>`; }
+  $("#timeline").innerHTML = h;
+  $("#timeline").querySelectorAll("[data-ev]").forEach(c => c.onclick = () => showEvent(c.dataset.ev));
+}
+
+const PARAMS = [
+  ["unknown_threshold", "Unknown threshold", 0.1, 0.95, 0.05, "p(unknown) above this flags an incident"],
+  ["noise_threshold", "Noise threshold", 0.1, 0.9, 0.05, "p(aircraft) below this is treated as noise"],
+  ["null_prior", "Null prior", 0.01, 3, 0.01, "rate of unidentified sources vs. an audible ADS-B track"],
+  ["temp_c", "Air temperature °C", -20, 40, 1, "sets the speed of sound (full re-run)"],
+  ["sigma_clock_s", "Node clock σ (s)", 0.1, 10, 0.1, "full re-run"],
+  ["sigma_peak_base_s", "Peak-picking σ (s)", 0.5, 15, 0.5, "full re-run"],
+];
+function renderReplay() {
+  let h = `<h3>Replay with different parameters</h3><p class="dim">Decision thresholds re-score instantly from cached geometry.
+    Physical parameters re-run the whole fusion (a few seconds). Nothing here changes the stored data.</p>`;
+  for (const [k, label, lo, hi, step, help] of PARAMS)
+    h += `<div class="param"><label for="p_${k}"><span>${label}</span><span class="mono" id="v_${k}">${S.params[k]}</span></label>
+      <input type="range" id="p_${k}" min="${lo}" max="${hi}" step="${step}" value="${S.params[k]}"><div class="dim">${help}</div></div>`;
+  h += `<div class="row"><button class="btn primary" id="apply">Re-run fusion</button><span class="dim" id="rerunMsg"></span></div>
+    <h3>Suggestion from analyst feedback</h3><div id="sugg" class="dim">loading…</div>
+    <h3>Calibration</h3><table><tr><th>node</th><th class="num">offset s</th><th class="num">± s</th><th class="num">passes</th></tr>
+    ${S.stations.map(s => { const c = S.calibration[s.node_id];
+      return `<tr><td>${esc(s.node_id)}</td><td class="num">${(+s.clock_offset_s).toFixed(2)}</td><td class="num">${c ? c.std_error_s : "–"}</td><td class="num">${c ? c.n_passes : "not enough"}</td></tr>`; }).join("")}</table>
+    <p class="dim">Offsets are estimated from confident ADS-B matches and applied only when statistically significant.</p>`;
+  $("#replay").innerHTML = h;
+  for (const [k] of PARAMS) $("#p_" + k).oninput = ev => $("#v_" + k).textContent = ev.target.value;
+  $("#apply").onclick = async () => {
+    const body = Object.fromEntries(PARAMS.map(([k]) => [k, +$("#p_" + k).value]));
+    $("#rerunMsg").textContent = "running…";
+    const r = await post("/api/fusion/rerun", body);
+    $("#rerunMsg").textContent = `${r.mode} in ${r.ms} ms · ${r.counts.matched} matched, ${r.counts.unknown} unknown, ${r.counts.noise} noise`;
+    await load();
+  };
+  api("/api/feedback/suggest").then(s => $("#sugg").innerHTML = s.suggestion == null ? esc(s.reason) + ` (have ${s.n_labels})`
+    : `Suggested unknown threshold <b class="mono">${s.suggestion}</b> (agreement ${s.agreement_at_suggestion} vs ${s.agreement_at_current} now, ${s.n_labels} labels). ${esc(s.note)}`);
+}
+
+function renderIntegrity() {
+  let h = `<h3>GNSS plausibility (ADS-B tracks with flags)</h3>`;
+  const g = [...S.gnss].sort((a, b) => a.plausibility - b.plausibility);
+  if (!g.length) h += `<div class="empty">No implausible tracks.</div>`;
+  for (const x of g) h += `<div class="card"><div class="row"><b class="mono">${esc(x.icao24)}</b><span>${esc(x.callsign)}</span><span class="spacer"></span>
+    <span class="tag ${x.plausibility < 0.8 ? "warn" : ""}">plausibility ${x.plausibility}</span></div>
+    <div class="dim" style="margin-top:4px">${x.flags.slice(0, 4).map(f => `${esc(f.kind)}: ${esc(f.detail)}`).join("<br>")}</div></div>`;
+  h += `<h3>Possible interference zones</h3>`;
+  if (!S.interference.length) h += `<div class="empty">None.</div>`;
+  for (const c of S.interference) h += `<div class="card"><span class="mono">${c.lat.toFixed(2)}, ${c.lon.toFixed(2)}</span> ·
+    ${c.n_aircraft_degraded}/${c.n_aircraft_total} aircraft with degraded integrity</div>`;
+  h += `<h3>Multi-station chains</h3><p class="dim">${S.chains.filter(c => c.stations.length > 1).length} aircraft heard at ≥ 2 nodes.</p>`;
+  h += `<p class="dim">Alerts for human review. Degraded integrity often means jamming nearby, not that the aircraft is lying.</p>`;
+  $("#integrity").innerHTML = h;
+}
+
+
+// ------------------------------------------------------------------ Photo OSINT
+const TOGGLES = [
+  ["blur_faces_export", "Face blur", "Blur faces in the shareable copy."],
+  ["strip_gps_export", "GPS hide", "Remove GPS coordinates from the shareable copy."],
+  ["hide_addresses", "Addresses hidden", "Report places at ~1 km precision; no street addresses."],
+  ["use_captions", "Captions", "Send the caption text to the agent as clues."],
+];
+const photoSettings = Object.assign({ blur_faces_export: true, strip_gps_export: true, hide_addresses: true, use_captions: true },
+  JSON.parse(localStorage.getItem("skywatch.photoSettings") || "{}"));
+let photoB64 = null, photoName = "";
+
+function renderPhoto() {
+  let h = `<h3>Photo OSINT</h3><p class="dim">Find where an open-source image was taken. Public places only.</p>
+    <label class="drop" id="drop" tabindex="0">Drop an image or click to choose
+      <input type="file" id="pfile" accept="image/jpeg,image/png,image/webp" hidden></label>
+    <img id="pthumb" class="thumb" alt="" hidden>
+    <h3>Caption / post text</h3><textarea id="pcap" class="text" placeholder="optional: caption, post text, claimed place or time"></textarea>
+    <h3>Privacy settings</h3>`;
+  for (const [k, label, help] of TOGGLES)
+    h += `<label class="toggle"><input type="checkbox" role="switch" data-set="${k}" ${photoSettings[k] ? "checked" : ""}>
+      <span class="sw" aria-hidden="true"></span><span><b>${label}</b><small>${help}</small></span>
+      <span class="state" id="st_${k}">${photoSettings[k] ? "ON" : "OFF"}</span></label>`;
+  h += `<div class="locked"><b>Always on</b> (not switchable)<ul>
+      <li>The agent's own view is face-blurred: faces are never needed to find a place.</li>
+      <li>Private homes and rooms lock place search and GPS; the report becomes a privacy audit.</li>
+      <li>Place search never returns individual homes.</li>
+      <li>Caption text is treated as untrusted data, never as instructions.</li></ul></div>
+    <div class="row"><button class="btn primary" id="pgo" disabled>Find location</button>
+      <button class="btn" id="pclean" disabled>Clean only</button></div>
+    <div id="pmsg" class="dim" style="margin-top:8px" role="status" aria-live="polite"></div><div id="pout"></div>`;
+  $("#photo").innerHTML = h;
+  $("#photo").querySelectorAll("[data-set]").forEach(cb => cb.onchange = () => {
+    photoSettings[cb.dataset.set] = cb.checked;
+    $("#st_" + cb.dataset.set).textContent = cb.checked ? "ON" : "OFF";
+    localStorage.setItem("skywatch.photoSettings", JSON.stringify(photoSettings));
+  });
+  const pick = f => {
+    if (!f || !/^image\/(jpeg|png|webp)$/.test(f.type)) { $("#pmsg").textContent = "JPEG, PNG or WebP only."; return; }
+    if (f.size > 20e6) { $("#pmsg").textContent = "Max 20 MB."; return; }
+    const rd = new FileReader();
+    rd.onload = () => { photoB64 = rd.result; photoName = f.name; $("#pthumb").src = rd.result; $("#pthumb").hidden = false;
+      $("#pgo").disabled = $("#pclean").disabled = false; $("#pmsg").textContent = `${f.name} · ${(f.size / 1e6).toFixed(1)} MB`; };
+    rd.readAsDataURL(f);
+  };
+  $("#pfile").onchange = e => pick(e.target.files[0]);
+  const drop = $("#drop");
+  drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#pfile").click(); } };
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); pick(e.dataTransfer.files[0]); };
+  $("#pclean").onclick = photoClean;
+  $("#pgo").onclick = photoInvestigate;
+}
+
+const photoBody = () => ({ image_b64: photoB64, settings: photoSettings,
+  captions: $("#pcap").value.trim() ? [$("#pcap").value.trim()] : [] });
+
+async function photoClean() {
+  $("#pclean").disabled = true; $("#pmsg").textContent = "Cleaning…";
+  try {
+    const r = await post("/api/photo/clean", photoBody());
+    const url = "data:image/jpeg;base64," + r.image_b64;
+    $("#pmsg").textContent = `Faces blurred: ${r.faces_blurred}${photoSettings.blur_faces_export ? "" : " (face blur off)"} · ` +
+      `metadata removed: ${r.metadata_removed.length ? r.metadata_removed.join(", ") : "none present"} · ` +
+      `GPS: ${!r.gps_present ? "none in file" : r.gps_kept ? "KEPT (GPS hide is off)" : "removed"}`;
+    $("#pout").innerHTML = `<img class="thumb" src="${url}" alt="cleaned image">
+      <p><a download="${esc(photoName.replace(/\.[^.]+$/, ""))}.clean.jpg" href="${url}" style="color:var(--accent)">Download cleaned copy</a>
+      <span class="dim"> · check it: face detection misses some profile, tiny or hidden faces.</span></p>`;
+  } catch (e) { $("#pmsg").textContent = "Error: " + e.message; }
+  $("#pclean").disabled = false;
+}
+
+async function photoInvestigate() {
+  $("#pgo").disabled = true; $("#pmsg").textContent = "Investigating… a vision model can take one to several minutes.";
+  try {
+    report = await post("/api/photo/investigate", photoBody());
+    $("#pmsg").textContent = `Done in ${report.latency_s}s via ${report.brain}.`;
+    showPhotoReport(report);
+  } catch (e) { $("#pmsg").textContent = "Error: " + e.message; }
+  $("#pgo").disabled = false;
+}
+
+function showPhotoReport(R) {
+  $("#dlgTitle").textContent = `Photo report · ${R.scene || "scene unknown"}`;
+  let h = `<div class="banner">Hypothesis, not a determination. Every statement links to a logged source.</div>
+    <p>${esc(R.summary)}</p>`;
+  if (R.settings) h += `<p class="dim">Settings: ${Object.entries(R.settings).map(([k, v]) => `${esc(k)}=${v ? "on" : "off"}`).join(" · ")}</p>`;
+  if (R.location) { const L = R.location;
+    h += `<h3>Location estimate</h3><p><b>${esc(L.place)}</b> <span class="mono">${esc(L.lat)}, ${esc(L.lon)}</span>
+      · within ~${esc(Math.round(L.radius_m))} m · confidence ${fmtP(L.confidence)} ${srcChips(L.source_ids)}
+      ${L.coarsened ? '<span class="tag">coarsened</span>' : ""}</p>`;
+  } else h += `<h3>Location estimate</h3><p class="dim">None given${R.scene && /private/.test(R.scene) ? " (private scene: privacy audit only)" : ""}.</p>`;
+  if (R.warnings.length) h += `<div class="banner">⚠ ${R.warnings.map(esc).join("<br>⚠ ")}</div>`;
+  h += `<h3>Hypotheses</h3><table><tr><th>hypothesis</th><th>status</th><th class="num">conf.</th><th>sources</th></tr>`;
+  for (const x of [...R.hypotheses].sort((a, b) => b.confidence - a.confidence))
+    h += `<tr><td class="hyp-${esc(x.status)}"><b>${esc(x.label)}</b><div class="dim">${esc(x.reasoning)}</div></td><td>${esc(x.status.replace("_", " "))}</td>
+      <td class="num">${fmtP(x.confidence)}</td><td>${srcChips(x.source_ids)}</td></tr>`;
+  h += `</table><h3>Evidence</h3><table>`;
+  for (const x of R.claims) h += `<tr><td>${esc(x.text)}</td><td class="num">${fmtP(x.confidence)}</td><td>${srcChips(x.source_ids)}</td></tr>`;
+  h += `</table>`;
+  if (R.artifact_urls && R.artifact_urls.length) h += `<h3>Crops and outputs</h3><div class="row" style="flex-wrap:wrap">` +
+    R.artifact_urls.map(u => `<a href="${esc(u)}" target="_blank"><img src="${esc(u)}" alt="artifact" style="height:90px;border-radius:4px;border:1px solid var(--line)"></a>`).join("") + `</div>`;
+  if (R.open_questions.length) h += `<h3>Open questions</h3><ul>${R.open_questions.map(q => `<li>${esc(q)}</li>`).join("")}</ul>`;
+  h += `<h3>Source log</h3><table><tr><th>id</th><th>tool</th><th>grade</th><th>origin</th></tr>`;
+  for (const [k, s] of Object.entries(R.sources))
+    h += `<tr><td>${srcChips([k])}</td><td>${esc(s.tool)}</td><td class="mono">${esc(s.grade)}${s.injection_suspected ? " ⚠" : ""}</td><td class="mono dim">${esc(s.origin)}</td></tr>`;
+  h += `</table>`;
+  $("#dlgBody").innerHTML = h;
+  if (!dlg.open) dlg.showModal();
+  $("#dlgBody").querySelectorAll("[data-src]").forEach(b => b.onclick = () => showSource(b.dataset.src));
+}
+
+renderPhoto();
+$("#scrub").oninput = draw; $("#win").onchange = draw;
+$("#play").onclick = () => {
+  if (playing) { clearInterval(playing); playing = null; $("#play").textContent = "▶"; return; }
+  if (+$("#scrub").value >= 1000) $("#scrub").value = 0;
+  $("#play").textContent = "❚❚";
+  playing = setInterval(() => { const v = +$("#scrub").value + 2; $("#scrub").value = v; draw();
+    if (v >= 1000) $("#play").click(); }, 120);
+};
+load(true).catch(e => { document.body.insertAdjacentHTML("beforeend", `<div class="banner" style="position:fixed;bottom:80px;left:16px">${esc(e.message)}</div>`); });
+</script>
+</body>
+</html>
