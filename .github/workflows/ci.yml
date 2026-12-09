@@ -57,6 +57,37 @@ jobs:
           SKYWATCH_BRAIN: scripted
         run: pytest -q
 
+  benchmark-gate:
+    # Deterministic held-out benchmark with the shipped thresholds; fails when a key metric
+    # regresses past its tolerance in skywatch/eval/baseline.json (see skywatch/eval/gate.py).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # compare the baseline with the base branch
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Flag a changed baseline
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if ! git diff --quiet "origin/$BASE_REF" -- skywatch/eval/baseline.json; then
+            echo "::warning title=benchmark baseline changed::This PR changes skywatch/eval/baseline.json. Its description must justify the new numbers."
+            git diff "origin/$BASE_REF" -- skywatch/eval/baseline.json
+          fi
+      - name: Quick benchmark against the baseline
+        env:
+          SKYWATCH_OFFLINE: "1"
+        run: python -m skywatch.eval.benchmark --quick
+
   ui-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 15

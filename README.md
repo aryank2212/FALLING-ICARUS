@@ -178,7 +178,7 @@ skywatch/
   imaging/      core.py · clean.py (select, enhance, privacy) · sun.py
   dashboard/    app.py · static/index.html · static/node.html
   sim/          synthetic.py
-  eval/         metrics.py · benchmark.py
+  eval/         metrics.py · benchmark.py · gate.py (CI regression gate) · baseline.json
 docs/           architecture.md · threat_model.md · limitations.md · evaluation.md
 tests/          unit, adversarial, API and browser smoke tests (`pytest -q`, `tests/ui/smoke.mjs`)
 ```

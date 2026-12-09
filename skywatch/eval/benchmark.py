@@ -1,6 +1,7 @@
 """Benchmark: tune on dev seeds, report on held-out test seeds.
 
     python -m skywatch.eval.benchmark            # writes docs/evaluation.md + eval_results.json
+    python -m skywatch.eval.benchmark --quick    # regression gate against skywatch/eval/baseline.json
 
 Protocol
 * Decision thresholds (null_prior, unknown_threshold, noise_threshold) are
@@ -8,6 +9,8 @@ Protocol
 * Ablation: the same test set with sound-delay correction disabled.
 * Latency: fusion per event, and event -> finished report with the offline
   scripted brain (an LLM brain adds network/model time on top; measured separately).
+* Quick mode (CI gate): the test seeds with the shipped thresholds from
+  eval_results.json, no tuning, no agent. Deterministic; see eval/gate.py.
 """
 
 from __future__ import annotations
@@ -27,6 +30,9 @@ from .metrics import evaluate, merge
 
 DEV_SEEDS = [1, 2, 3, 4, 5]
 TEST_SEEDS = [101, 102, 103, 104, 105, 106, 107, 108, 109, 110]
+# The regression gate uses the whole held-out set: about 25 s locally, and with the shipped
+# thresholds it reproduces the headline test numbers exactly, so the gate guards those numbers.
+QUICK_SEEDS = TEST_SEEDS
 GRID = {
     "null_prior": [0.05, 0.1, 0.25, 0.5, 1.0, 2.0],
     "unknown_threshold": [0.4, 0.5, 0.6, 0.7],
@@ -111,6 +117,27 @@ def _class_commentary(test: dict[str, Any]) -> str:
             " Drones never match (they carry no ADS-B), so their class always comes from acoustics alone.")
 
 
+def gate_section() -> str:
+    """The evaluation report's description of the CI regression gate (built from the gate's own settings)."""
+    from .gate import GATES
+    names = {"track_f1": "Track matching F1", "unknown_f1": "Unknown flag F1",
+             "noise_false_alarm_rate": "Noise false-alarm rate", "fused_class_accuracy": "Fused class accuracy"}
+    rows = "\n".join(f"| {names.get(k, k)} | {'drops' if b == 'higher' else 'rises'} by more than {t} |" for k, (b, t) in GATES.items())
+    return f"""## Regression gate (CI)
+
+`python -m skywatch.eval.benchmark --quick` re-runs the {len(QUICK_SEEDS)} held-out test seeds with the shipped
+thresholds (`best_params` in eval_results.json). It does no tuning and runs no agent, so its numbers are
+deterministic and equal the held-out results above (latency aside). The `benchmark-gate` CI job compares
+them with the committed baseline, `skywatch/eval/baseline.json`, and fails when a gated metric gets worse:
+
+| gated metric | the gate fails if it |
+|---|---|
+{rows}
+
+To change the baseline on purpose, run `python -m skywatch.eval.benchmark --quick --write-baseline` and
+justify the new numbers in the PR description. CI flags every PR that changes the file."""
+
+
 def write_markdown(path: Path, best: FusionParams, table: list[dict[str, Any]], test: dict[str, Any],
                    ablation: dict[str, Any], default: dict[str, Any]) -> None:
     tm, uf = test["track_matching"], test["unknown_flag"]
@@ -183,7 +210,7 @@ Outcome counts (truth -> decision): `{json.dumps(test['counts'])}`
 
 | null_prior | unknown_thr | noise_thr | objective | track F1 | unknown F1 | noise FAR |
 |---|---|---|---|---|---|---|
-""" + "\n".join(f"| {r['params']['null_prior']} | {r['params']['unknown_threshold']} | {r['params']['noise_threshold']} | {r['objective']} | {r['track_f1']} | {r['unknown_f1']} | {r['noise_far']} |" for r in table[:5]) + """
+""" + "\n".join(f"| {r['params']['null_prior']} | {r['params']['unknown_threshold']} | {r['params']['noise_threshold']} | {r['objective']} | {r['track_f1']} | {r['unknown_f1']} | {r['noise_far']} |" for r in table[:5]) + "\n\n" + gate_section() + """
 
 ## Real-data protocol (what to run next)
 
@@ -197,12 +224,64 @@ Outcome counts (truth -> decision): `{json.dumps(test['counts'])}`
     path.write_text(md)
 
 
+def shipped_params(path: str | None = None) -> tuple[FusionParams, dict[str, Any], Path]:
+    """Thresholds the project ships (eval_results.json best_params), as the gate must test them."""
+    cands = [Path(path)] if path else [Path("eval_results.json"), Path(__file__).resolve().parents[2] / "eval_results.json"]
+    for p in cands:
+        if p.is_file():
+            best = json.loads(p.read_text())["best_params"]
+            return FusionParams(**best), best, p
+    raise FileNotFoundError(f"no eval_results.json with best_params at {', '.join(map(str, cands))}")
+
+
+def run_quick(a: argparse.Namespace) -> int:
+    from .gate import DEFAULT_BASELINE, compare, format_result, github_annotations, load_baseline, summarize, write_baseline
+    t = time.time()
+    seeds = [int(s) for s in a.seeds.split(",")] if a.seeds else QUICK_SEEDS
+    params, best, src = shipped_params(a.params)
+    current = summarize(run_test(seeds, params, with_agent=False))
+    print(f"quick benchmark: seeds {seeds}, thresholds {best} from {src}, {time.time() - t:.1f}s")
+    if a.out_json:
+        Path(a.out_json).write_text(json.dumps({"seeds": seeds, "params": best, "metrics": current}, indent=2) + "\n")
+    baseline_path = Path(a.baseline) if a.baseline else DEFAULT_BASELINE
+    if a.write_baseline:
+        if baseline_path.is_file():  # show what changes, for the PR description
+            old = load_baseline(baseline_path)
+            print("previous baseline -> this run:\n" + format_result(compare(old, current, seeds, best), current, old))
+        else:
+            print(json.dumps(current, indent=2))
+        write_baseline(baseline_path, current, seeds, best)
+        print(f"wrote baseline {baseline_path}. Say why in the PR description.")
+        return 0
+    if not baseline_path.is_file():
+        print(f"no baseline at {baseline_path}: create one with --quick --write-baseline")
+        return 1
+    baseline = load_baseline(baseline_path)
+    res = compare(baseline, current, seeds, best)
+    table = format_result(res, current, baseline)
+    print(table)
+    github_annotations(res, table)
+    return 0 if res.ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-md", default="docs/evaluation.md")
-    ap.add_argument("--out-json", default="eval_results.json")
+    ap.add_argument("--out-json", default=None, help="results JSON (default: eval_results.json; --quick writes one only if given)")
     ap.add_argument("--no-agent", action="store_true")
+    ap.add_argument("--quick", action="store_true",
+                    help="regression gate: held-out seeds, shipped thresholds, no tuning, no agent; compare with the baseline")
+    ap.add_argument("--params", help="with --quick: eval_results.json to take best_params from (default: ./eval_results.json)")
+    ap.add_argument("--baseline", help="with --quick: baseline JSON (default: skywatch/eval/baseline.json)")
+    ap.add_argument("--write-baseline", action="store_true",
+                    help="with --quick: overwrite the baseline with this run instead of checking (justify it in the PR)")
+    ap.add_argument("--seeds", help="with --quick: comma-separated seeds (default: the held-out test seeds)")
     a = ap.parse_args(argv)
+    if a.quick:
+        return run_quick(a)
+    if a.write_baseline or a.baseline or a.seeds or a.params:
+        ap.error("--write-baseline, --baseline, --seeds and --params need --quick")
+    a.out_json = a.out_json or "eval_results.json"
     t = time.time()
     best, table = tune(DEV_SEEDS)
     print(f"tuned on dev in {time.time() - t:.1f}s -> {best.null_prior=} {best.unknown_threshold=} {best.noise_threshold=}")
