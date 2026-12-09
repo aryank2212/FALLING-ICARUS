@@ -81,7 +81,24 @@ def _panns():
 
 
 def classify_clip(x: np.ndarray, sr: int, backend: str = "auto") -> tuple[dict[str, float], str]:
-    """Classify a mono float clip. Returns (probs, backend_used)."""
+    """Classify a mono float clip. Returns (probs, backend_used).
+
+    A trained linear probe ($SKYWATCH_AUDIO_PROBE, default data/models/audio_probe.json; see
+    perception/probe.py) is preferred when present and its features can be computed."""
+    if backend in ("auto", "probe"):
+        import os
+        from pathlib import Path
+        path = Path(os.environ.get("SKYWATCH_AUDIO_PROBE", "data/models/audio_probe.json"))
+        if path.exists():
+            from .probe import LinearProbe
+            try:
+                pr = LinearProbe.load(path)
+                return pr.classify(x, sr), f"probe:{pr.kind}"
+            except RuntimeError:   # e.g. a PANNs-feature probe without PANNs installed
+                if backend == "probe":
+                    raise
+        elif backend == "probe":
+            raise RuntimeError(f"no trained probe at {path}: run skywatch train-probe")
     if backend in ("auto", "panns"):
         try:
             model, labels = _panns()

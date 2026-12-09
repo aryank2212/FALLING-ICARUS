@@ -57,7 +57,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 
 ### Simulation and evaluation
 15. ⬜ Synthetic audio renderer: Doppler, spreading, ISO 9613 absorption, noise beds (L3)
-16. ⬜ Classifier training pipeline (embedding plus linear probe) (L3)
+16. ✅ Classifier training pipeline (embedding plus linear probe) (L3)
 17. ✅ Real-data capture and labelling CLI (L2)
 18. ✅ Dataset card and session loaders (L2)
 19. ✅ Incident-agent benchmark with simulated ground truth (L10)
@@ -65,7 +65,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 21. ✅ Brain leaderboard: accuracy, latency, cost (L10)
 
 ### Perception
-22. ⬜ PANNs evaluation harness and class-map tuning (L3)
+22. ✅ PANNs evaluation harness and class-map tuning (L3)
 23. ⬜ Keyframe ingestion from nodes and RF-DETR gating end to end
 24. ⬜ Cross-modal check wired into fusion with a camera calibration file
 
@@ -98,7 +98,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 46. ✅ Docker image and compose file (L15)
 47. ✅ Alert webhooks (ntfy/Slack) for high-priority incidents, for human review (L15)
 48. ✅ ESP32 I2S firmware and flashing guide (L15)
-49. ⬜ Federated learning prototype with trimmed-mean aggregation
+49. ✅ Federated learning prototype with trimmed-mean aggregation
 50. ✅ GNSS interference time-series and export
 51. ⬜ Live-mode auto-investigation queue with budget (L9)
 52. ✅ Face-blur recall: flipped-profile pass and person-region option (L12)
