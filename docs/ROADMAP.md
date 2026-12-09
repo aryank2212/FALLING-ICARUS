@@ -42,7 +42,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 2. ✅ Lint: ruff config and fixes, run in CI (L1)
 3. ⬜ Type checks: mypy on fusion/ and agent/ (L1)
 4. ⬜ Reproducible installs: uv lockfile (L1)
-5. ⬜ Secret scanning: gitleaks config in CI (L13)
+5. ✅ Secret scanning: gitleaks in CI (L13)
 6. ⬜ Community files: SECURITY.md, CONTRIBUTING.md, issue and PR templates
 
 ### Fusion
