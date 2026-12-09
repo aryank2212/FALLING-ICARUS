@@ -133,6 +133,8 @@ class AcousticEvent:
     truth: str | None = None  # ground-truth label, only set in sim/eval data
     doppler_ratio: float | None = None  # f_before / f_after around the peak (fusion/doppler.py), if measured
     doppler_sigma: float = 0.02         # relative uncertainty of that ratio
+    t_onset: float | None = None        # precise onset of a sharp feature (PPS-timed nodes), for TDOA (#11)
+    onset_sigma_s: float = 0.005
 
     @property
     def top_class(self) -> str:

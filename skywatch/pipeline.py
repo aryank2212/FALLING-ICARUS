@@ -13,6 +13,7 @@ from .fusion.calibration import NodeCalibration, estimate_offsets
 from .fusion.chaining import Chain, build_chains
 from .fusion.gnss import GnssReport, InterferenceCell, check_track, interference_map
 from .fusion.matcher import Candidate, FusionParams, MatchResult, decide, score_event
+from .fusion.tdoa_fusion import TdoaFixOut, find_fixes
 from .models import AcousticEvent, Station, Track
 
 
@@ -29,6 +30,7 @@ class FusionOutput:
     latency_ms: dict[str, float] = field(default_factory=dict)
     # raw per-node clock evidence (total offset, std error) even when too weak to apply; feeds clock_prior
     clock_evidence: dict[str, NodeCalibration] = field(default_factory=dict)
+    tdoa_fixes: list[TdoaFixOut] = field(default_factory=list)   # onset-timed localisation (fusion/tdoa_fusion.py)
     scored: dict[str, tuple[AcousticEvent, list[Candidate]]] = field(default_factory=dict, repr=False)
 
     def result_for(self, event_id: str) -> MatchResult | None:
@@ -45,6 +47,7 @@ class FusionOutput:
             "gnss": [g.to_dict() for g in self.gnss if g.flags],
             "interference": [c.__dict__ for c in self.interference],
             "latency_ms": self.latency_ms,
+            "tdoa_fixes": [f.to_dict() for f in self.tdoa_fixes],
         }
 
 
@@ -114,4 +117,5 @@ def run_fusion(stations: list[Station], tracks: list[Track], events: list[Acoust
     latency = {"per_event_mean": round(sum(lat_sorted) / len(lat_sorted), 3),
                "per_event_p95": round(lat_sorted[int(0.95 * (len(lat_sorted) - 1))], 3)}
     return FusionOutput(p, stations, results, chains, incidents, calib, gnss, interference, latency_ms=latency,
-                        scored=scored, clock_evidence=evidence)
+                        scored=scored, clock_evidence=evidence,
+                        tdoa_fixes=find_fixes(events, st_map, p.c) if any(e.t_onset is not None for e in events) else [])

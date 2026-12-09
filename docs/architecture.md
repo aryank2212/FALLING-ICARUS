@@ -92,7 +92,7 @@ evaluation.md, "Ablation").
 
 | # | extension | status |
 |---|---|---|
-| 1 | TDOA mesh | solver implemented and tested (`fusion/tdoa.py`). Needs ms-level sync and onset-timed events from nodes |
+| 1 | TDOA mesh | onset-timed events fused into fixes with 95% ellipses (`fusion/tdoa_fusion.py`, 3-D solve with a height prior), drawn on the map and exported. Synthetic 250 m GPS-timed mesh: median error 0.6-2.4 m, 95-100% of truths inside the ellipse (`skywatch tdoa-demo`). Real nodes still need GPS-PPS onset timing |
 | 2 | GNSS spoofing/jamming monitor | **shipped**: kinematic plausibility, integrity map, agent tool, dashboard tab, benchmarked |
 | 3 | Non-cooperative object awareness | core of the triage flow (unknown = aircraft-like, no ADS-B) |
 | 4 | Digital twin / synthetic data | feature-level generator with ground truth. PX4/Gazebo and audio mixing not built |
