@@ -71,7 +71,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 
 ### Agent
 25. ⬜ Budgets: max tool calls, wall-clock timeout, parallel tool execution (L9)
-26. ⬜ Per-case tool-result cache (L9)
+26. ✅ Per-case tool-result cache (L9)
 27. ✅ Signed reports (Ed25519) and evidence hash chain (L11)
 28. ✅ Standalone HTML report export
 29. ✅ Prompt-injection red-team corpus run in CI (L11)
