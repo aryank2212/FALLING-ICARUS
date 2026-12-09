@@ -79,7 +79,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 31. ⬜ Ollama vision photo mode tested and documented
 
 ### Infrastructure OSINT (verification desk)
-32. ⬜ Safe fetcher: SSRF guard, per-hop redirect checks, size and time caps, no cookies (L14)
+32. ✅ Safe fetcher: SSRF guard, per-hop redirect checks, size and time caps, no cookies (L14)
 33. ⬜ Domain OSINT: DNS over HTTPS, RDAP with personal-data redaction, crt.sh (L14)
 34. ⬜ Link analysis: redirect chain, shortener, punycode/homoglyph, phishing indicators (L14)
 35. ⬜ Web archive: Wayback availability and CDX timeline (L14)
