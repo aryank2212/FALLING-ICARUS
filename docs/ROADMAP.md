@@ -82,7 +82,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 32. ✅ Safe fetcher: SSRF guard, per-hop redirect checks, size and time caps, no cookies (L14)
 33. ✅ Domain OSINT: DNS over HTTPS, RDAP with personal-data redaction, crt.sh (L14)
 34. ✅ Link analysis: redirect chain, shortener, punycode/homoglyph, phishing indicators (L14)
-35. ⬜ Web archive: Wayback availability and CDX timeline (L14)
+35. ✅ Web archive: Wayback availability and CDX timeline (L14)
 36. ⬜ Public-post verification case: URL metadata, media and archive, no account profiling (L14)
 37. ⬜ C2PA / content-credentials detection in images (L14)
 38. ⬜ Image forensics hints: error level analysis, JPEG quantisation tables, double compression (L14)
