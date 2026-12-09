@@ -238,6 +238,12 @@ def cmd_archive(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_provenance(a: argparse.Namespace) -> int:
+    from .osint.provenance import analyze_provenance
+    print(json.dumps(analyze_provenance(a.file).to_dict(), indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _load_dotenv()
     ap = argparse.ArgumentParser(prog="skywatch", description="Passive airspace awareness with unidentified event triage")
@@ -345,6 +351,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--when", help="closest snapshot to YYYY[MM[DD[hhmmss]]]")
     p.add_argument("--no-timeline", action="store_true")
     p.set_defaults(fn=cmd_archive)
+
+    p = sub.add_parser("provenance", help="content credentials (C2PA), AI-generation declarations, generator fingerprints")
+    p.add_argument("file")
+    p.set_defaults(fn=cmd_provenance)
 
     a = ap.parse_args(argv)
     if a.cmd == "serve" and a.live and (a.lat is None or a.lon is None):
