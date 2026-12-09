@@ -91,7 +91,7 @@ class GeminiBrain(Brain):
         self.client = httpx.Client(timeout=180.0)
         self.dead: set[str] = set()
         self.used: list[str] = []
-        self.name = f"gemini:{self.models[0]}"
+        self.name = "gemini:unanswered"  # becomes the model(s) that actually answered; reports must not claim otherwise
 
     @staticmethod
     def _image_parts(images: list[dict[str, str]]) -> list[dict[str, Any]]:
@@ -199,7 +199,7 @@ class OllamaBrain(Brain):
         self.model = model or os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
         self.host = (host or os.environ.get("OLLAMA_HOST", "http://localhost:11434")).rstrip("/")
         self.client = httpx.Client(timeout=300.0)
-        self.name = f"ollama:{self.model}"
+        self.name = "ollama:unanswered"  # set to the model once it has actually answered
 
     def next(self, system: str, history: list[dict[str, Any]], tools: list[dict[str, Any]]) -> BrainTurn:
         msgs: list[dict[str, Any]] = [{"role": "system", "content": system}]
@@ -232,6 +232,7 @@ class OllamaBrain(Brain):
                 except json.JSONDecodeError:
                     args = {}
             calls.append(ToolCall(uuid.uuid4().hex[:8], f.get("name", ""), args))
+        self.name = f"ollama:{self.model}"
         return BrainTurn(msg.get("content") or None, calls)
 
 

@@ -159,3 +159,16 @@ def test_gemini_falls_back_when_quota_exhausted():
     assert b._contents(hist, "frontier-b")[1]["parts"][0]["thoughtSignature"] == "sig-from-b"
     # replayed to a different model it uses the documented skip sentinel
     assert b._contents(hist, "other")[1]["parts"][0]["thoughtSignature"] == SKIP_SIGNATURE
+
+
+def test_brain_name_never_claims_a_model_that_did_not_answer(scenario):
+    import httpx
+
+    from skywatch.agent.brain import GeminiBrain
+
+    b = GeminiBrain(model="m1,m2", api_key="test")
+    b.client = httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(404)))
+    out = run_fusion(scenario.stations, scenario.tracks, scenario.events)
+    rep = investigate_incident(out.incidents[0], out, scenario, brain=b, offline=True)
+    assert rep.brain == "gemini:unanswered" and rep.classification == "unresolved"
+    assert any("no Gemini model available" in w for w in rep.warnings)
