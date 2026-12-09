@@ -83,10 +83,10 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 33. ✅ Domain OSINT: DNS over HTTPS, RDAP with personal-data redaction, crt.sh (L14)
 34. ✅ Link analysis: redirect chain, shortener, punycode/homoglyph, phishing indicators (L14)
 35. ✅ Web archive: Wayback availability and CDX timeline (L14)
-36. ⬜ Public-post verification case: URL metadata, media and archive, no account profiling (L14)
+36. ✅ Public-post verification case: URL metadata, media and archive, no account profiling (L14)
 37. ✅ C2PA / content-credentials detection in images (L14)
 38. ✅ Image forensics hints: error level analysis, JPEG quantisation tables, double compression (L14)
-39. ⬜ Reverse-image search hand-off links for the analyst (no scraping) (L14)
+39. ✅ Reverse-image search hand-off links for the analyst (no scraping) (L14)
 40. ⬜ Shadow-measurement tool: analyst marks shadow and object, gets a sun-azimuth check
 41. ⬜ Offline script and language detection for captions and OCR'd signs
 42. ⬜ Verification desk tab in the dashboard (L14)

@@ -250,6 +250,13 @@ def cmd_forensics(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_verify_post(a: argparse.Namespace) -> int:
+    from .osint.post import verify_post
+    rep = verify_post(a.url, a.media, a.claimed_time, a.claimed_place, with_archive=not a.no_archive)
+    print(json.dumps(rep.to_dict(), indent=2, default=str))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _load_dotenv()
     ap = argparse.ArgumentParser(prog="skywatch", description="Passive airspace awareness with unidentified event triage")
@@ -366,6 +373,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("file")
     p.add_argument("--out-dir", help="write ELA and noise heatmaps here")
     p.set_defaults(fn=cmd_forensics)
+
+    p = sub.add_parser("verify-post", help="verify a PUBLIC post/article: metadata, archive, media provenance, consistency")
+    p.add_argument("url")
+    p.add_argument("--media", action="append", help="local media file from the post (repeatable)")
+    p.add_argument("--claimed-time", help="ISO time the post claims, e.g. 2026-11-30T08:00:00Z")
+    p.add_argument("--claimed-place")
+    p.add_argument("--no-archive", action="store_true")
+    p.set_defaults(fn=cmd_verify_post)
 
     a = ap.parse_args(argv)
     if a.cmd == "serve" and a.live and (a.lat is None or a.lon is None):
