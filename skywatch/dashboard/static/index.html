@@ -292,8 +292,12 @@ async function openIncident(id) {
   const sv = S.t_range[1] > S.t_range[0] ? (i.t_last - S.t_range[0]) / (S.t_range[1] - S.t_range[0]) * 1000 : 1000;
   $("#scrub").value = Math.min(1000, Math.round(sv) + 5); map.panTo([i.lat, i.lon]); draw();
   report = null;
-  if (i.has_report) { try { report = await api(`/api/reports/${encodeURIComponent(id)}`); } catch (_) {} }
+  if (i.has_report) { try { report = await api(`/api/reports/${encodeURIComponent(id)}`); report._integrity = await loadIntegrity(id); } catch (_) {} }
   showReport(i);
+}
+
+async function loadIntegrity(id) {
+  try { return await api(`/api/reports/${encodeURIComponent(id)}/verify`); } catch (_) { return null; }
 }
 
 function srcChips(ids) { return (ids || []).map(s => `<span class="src" data-src="${esc(s)}">${esc(s)}</span>`).join(""); }
@@ -317,6 +321,10 @@ function showReport(i) {
     const R = report;
     h += `<h3>Agent report · ${esc(R.brain)} · ${R.latency_s}s ${R.analyst_verdict ? "· analyst: " + esc(R.analyst_verdict) : ""}</h3>
       <p>${esc(R.summary)}</p><p><b>Leading:</b> ${esc(R.classification)} <span class="mono">(${fmtP(R.confidence)})</span></p>`;
+    const I = R._integrity;
+    if (I) h += `<p class="dim" title="Ed25519 signature over the whole report; sources are hash-linked in collection order">
+      ${I.valid ? "✓" : "✗"} ${I.signed ? `Signed with key <span class="mono">${esc(I.key_id || "?")}</span>${I.trusted ? " (this installation)" : " (unknown key)"}${I.signature_valid ? "" : " · SIGNATURE INVALID"}` : "Not signed"}
+      · evidence chain ${I.chain && I.chain.valid ? `intact (${esc(I.chain.length)} sources)` : "BROKEN: " + esc((I.chain || {}).reason || "")}</p>`;
     if (R.warnings.length) h += `<div class="banner">⚠ ${R.warnings.map(esc).join("<br>⚠ ")}</div>`;
     h += `<h3>Hypotheses</h3><table><tr><th>hypothesis</th><th>status</th><th class="num">conf.</th><th>sources</th></tr>`;
     for (const x of [...R.hypotheses].sort((a, b) => b.confidence - a.confidence))
@@ -337,7 +345,7 @@ function showReport(i) {
   $("#dlgBody").innerHTML = h;
   if (!dlg.open) dlg.showModal();
   $("#inv").onclick = async () => { $("#inv").disabled = true; $("#inv").textContent = "Investigating…";
-    try { report = await post(`/api/investigate/${encodeURIComponent(i.incident_id)}`); await load(); showReport(S.incidents.find(x => x.incident_id === i.incident_id) || i); }
+    try { report = await post(`/api/investigate/${encodeURIComponent(i.incident_id)}`); report._integrity = await loadIntegrity(i.incident_id); await load(); showReport(S.incidents.find(x => x.incident_id === i.incident_id) || i); }
     catch (e) { $("#fbmsg").textContent = "Agent error: " + e.message; $("#inv").disabled = false; } };
   $("#dlgBody").querySelectorAll("[data-v]").forEach(b => b.onclick = async () => {
     await post("/api/feedback", { incident_id: i.incident_id, verdict: b.dataset.v, note: $("#note").value });

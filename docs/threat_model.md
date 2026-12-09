@@ -74,6 +74,17 @@ Mitigations (`agent/sanitize.py`, `agent/investigator.py`, `agent/report.py`):
 
 Residual risk: an injection that slips past the regex can still bias the model's *reasoning* within the cited evidence. The human reviewer and the visible source log are the backstop. Tests: `tests/test_agent.py::test_prompt_injection_in_tool_data_is_flagged`, `test_uncited_report_is_bounced_then_stripped`, `test_unknown_tools_and_bad_args_are_refused`.
 
+### 4b. Altering a report after the fact
+- Every logged source carries the hash of the previous one, in collection order (`agent/memory.py`,
+  `agent/integrity.py`), so editing, removing or reordering evidence breaks the chain.
+- Reports are signed with Ed25519 over the whole document, including the chain head. The dashboard and
+  `skywatch demo` use a per-installation key in the git-ignored data directory (file mode 0600).
+  `skywatch verify-report` checks both. An unsigned report never verifies as valid, because a forger can
+  recompute a chain.
+- Analyst verdicts live in a sidecar file, so human decisions never alter the agent's signed record.
+- Residual risk: anyone holding the key file can sign anything. Trust is per key: a valid signature by an
+  unknown key is reported as untrusted.
+
 ### 5. Dashboard / API abuse
 - Binds to `127.0.0.1` by default. There is **no user authentication in this prototype**: put it behind an authenticating reverse proxy before exposing it.
 - Every string from data sources is HTML-escaped in the UI. Source details open via `textContent`, never `innerHTML` (XSS through OSM names or node IDs).

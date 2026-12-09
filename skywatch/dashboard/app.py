@@ -29,6 +29,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
 from ..agent.brain import make_brain
+from ..agent.integrity import key_id, load_or_create_key, public_b64, sign_report, verify_report
 from ..agent.investigator import investigate_incident
 from ..fusion.anomaly import build_incidents
 from ..fusion.chaining import build_chains
@@ -48,6 +49,9 @@ class State:
         self.data_dir = data_dir
         (data_dir / "reports").mkdir(parents=True, exist_ok=True)
         self.feedback = FeedbackLog(data_dir / "feedback.jsonl")
+        # per-installation Ed25519 key for signing agent reports (git-ignored data dir, 0600)
+        self.signing_key = load_or_create_key(data_dir / "keys" / "report_signing.pem")
+        self.public_key_b64 = public_b64(self.signing_key.public_key())
         self.lock = threading.RLock()
         self.gateway = NodeGateway(stations={s.node_id: s for s in world.stations})
         self.out: FusionOutput = run_fusion(world.stations, world.tracks, world.events, params)
@@ -66,7 +70,7 @@ class State:
         for inc in o.incidents:
             inc.status = self.status.get(inc.event_ids[0], "open")
 
-    def report_path(self, anchor: str, ext: str = "json") -> Path:
+    def report_path(self, anchor: str, ext: str = "json") -> Path:  # ext: json | md | verdict.json
         safe = "".join(c for c in anchor if c.isalnum() or c in "-_")
         return self.data_dir / "reports" / f"{safe}.{ext}"
 
@@ -151,9 +155,13 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
         except RuntimeError as e:
             raise HTTPException(400, str(e)) from e
         rep = investigate_incident(inc, out, world, brain=brain)
-        d = rep.to_dict()
-        state.report_path(inc.event_ids[0]).write_text(json.dumps(d))
+        d = sign_report(rep.to_dict(), state.signing_key)
+        rep.signed_at, rep.signature = d["signed_at"], d["signature"]
+        state.report_path(inc.event_ids[0]).write_text(json.dumps(d, default=str))
         state.report_path(inc.event_ids[0], "md").write_text(rep.markdown())
+        verdict_file = state.report_path(inc.event_ids[0], "verdict.json")
+        if verdict_file.exists():  # a new report starts without a verdict
+            verdict_file.unlink()
         return d
 
     @app.get("/api/reports/{incident_id}", response_model=None)
@@ -163,7 +171,24 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
         p = state.report_path(inc.event_ids[0], "md" if format == "md" else "json")
         if not p.exists():
             raise HTTPException(404, "no report yet; POST /api/investigate/{id}")
-        return PlainTextResponse(p.read_text()) if format == "md" else JSONResponse(json.loads(p.read_text()))
+        if format == "md":
+            return PlainTextResponse(p.read_text())
+        d = json.loads(p.read_text())
+        v = state.report_path(inc.event_ids[0], "verdict.json")
+        # The analyst's decision is stored beside the signed report and merged only in this response view.
+        d["analyst_verdict"] = json.loads(v.read_text()).get("verdict") if v.exists() else None
+        return JSONResponse(d)
+
+    @app.get("/api/reports/{incident_id}/verify")
+    def verify_stored_report(incident_id: str) -> dict[str, Any]:
+        with state.lock:
+            inc = _incident(state, incident_id)
+        p = state.report_path(inc.event_ids[0])
+        if not p.exists():
+            raise HTTPException(404, "no report yet")
+        res = verify_report(json.loads(p.read_text()), [state.public_key_b64])
+        res["this_installation_key"] = key_id(state.signing_key.public_key())
+        return res
 
     @app.post("/api/feedback")
     async def feedback(req: Request) -> dict[str, Any]:
@@ -184,11 +209,10 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
             if note:
                 inc.analyst_notes.append(note)
             state.refresh_derived()
-            rp = state.report_path(anchor)
-            if rp.exists() and verdict != "annotate":
-                d = json.loads(rp.read_text())
-                d["analyst_verdict"] = verdict
-                rp.write_text(json.dumps(d))
+            if verdict != "annotate" and state.report_path(anchor).exists():
+                # never edit the signed report: the human decision lives in a sidecar file
+                state.report_path(anchor, "verdict.json").write_text(json.dumps(
+                    {"verdict": verdict, "note": note, "at": time.time(), "incident_id": inc.incident_id}))
         return entry
 
     @app.get("/api/feedback/suggest")
@@ -254,7 +278,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
         except RuntimeError as e:
             raise HTTPException(400, str(e)) from e
         case_dir = photos_dir / path.stem
-        rep = await run_in_threadpool(investigate_photo, path, caps, brain, False, case_dir, 20, st)
+        rep = await run_in_threadpool(investigate_photo, path, caps, brain, False, case_dir, 20, st, state.signing_key)
         d = rep.to_dict()
         d["artifact_urls"] = [f"/api/photo/artifact/{path.stem}/{Path(a).name}" for a in rep.artifacts]
         return d

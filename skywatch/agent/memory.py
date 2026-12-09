@@ -13,6 +13,8 @@ import time
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from .integrity import GENESIS, source_hash
+
 # Source reliability grades (adapted from the Admiralty scale, reliability axis only)
 GRADES = {
     "A": "deterministic computation over logged data",
@@ -33,6 +35,8 @@ class Source:
     data: Any
     origin: str = ""           # URL or 'local:<table>'; where the data came from
     injection_suspected: bool = False
+    prev_hash: str = ""        # hash of the previous source (chain of custody)
+    hash: str = ""             # sha256 over this source's fields + prev_hash
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -54,11 +58,14 @@ class ClaimGraph:
     sources: dict[str, Source] = field(default_factory=dict)
     claims: dict[str, Claim] = field(default_factory=dict)
     rejected: list[dict[str, Any]] = field(default_factory=list)
+    head: str = GENESIS  # hash of the most recent source (evidence chain head)
 
     def add_source(self, tool: str, args: dict[str, Any], data: Any, grade: str, origin: str = "",
                    injection_suspected: bool = False) -> Source:
         sid = f"S{len(self.sources) + 1}"
-        s = Source(sid, tool, args, grade, time.time(), data, origin, injection_suspected)
+        s = Source(sid, tool, args, grade, time.time(), data, origin, injection_suspected, prev_hash=self.head)
+        s.hash = source_hash(s.to_dict())
+        self.head = s.hash
         self.sources[sid] = s
         return s
 

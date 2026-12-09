@@ -70,6 +70,9 @@ class Report:
     artifacts: list[str] = field(default_factory=list)  # files produced (cleaned images, crops)
     scene: str | None = None
     settings: dict[str, Any] | None = None
+    evidence_chain_head: str = ""                 # hash of the last source; see agent/integrity.py
+    signed_at: str | None = None
+    signature: dict[str, Any] | None = None       # Ed25519 over the whole report (set by sign_report)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -114,6 +117,11 @@ class Report:
         L += ["", "Grades: " + "; ".join(f"**{k}** {v}" for k, v in GRADES.items())]
         if self.rejected_uncited:
             L += ["", "## Rejected (uncited) statements", ""] + [f"- ~~{r['text']}~~ ({r['reason']})" for r in self.rejected_uncited]
+        L += ["", "## Integrity", "", f"- Evidence chain head: `{self.evidence_chain_head}` ({len(self.sources)} sources, hash-linked in collection order)"]
+        if self.signature:
+            L += [f"- Signed {self.signed_at} with Ed25519 key `{self.signature.get('key_id')}`. Verify with `skywatch verify-report`."]
+        else:
+            L += ["- Not signed."]
         return "\n".join(L) + "\n"
 
 
@@ -168,4 +176,4 @@ def build_report(incident_id: str, brain: str, args: dict[str, Any], graph: Clai
         open_questions=[str(q)[:500] for q in args.get("open_questions", [])][:15],
         recommended_human_actions=[str(q)[:300] for q in args.get("recommended_human_actions", [])][:10],
         sources={k: v.to_dict() for k, v in graph.sources.items()}, rejected_uncited=graph.rejected,
-        steps=steps, latency_s=round(latency_s, 2), warnings=warnings)
+        steps=steps, latency_s=round(latency_s, 2), warnings=warnings, evidence_chain_head=graph.head)
