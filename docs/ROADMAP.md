@@ -88,7 +88,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 38. ✅ Image forensics hints: error level analysis, JPEG quantisation tables, double compression (L14)
 39. ✅ Reverse-image search hand-off links for the analyst (no scraping) (L14)
 40. ✅ Shadow-measurement tool: analyst marks shadow and object, gets a sun-azimuth check
-41. ⬜ Offline script and language detection for captions and OCR'd signs
+41. ✅ Offline script and language detection for captions and OCR'd signs
 42. ✅ Verification desk tab in the dashboard (L14)
 
 ### Security and operations
