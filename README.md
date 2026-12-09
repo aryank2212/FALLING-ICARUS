@@ -137,6 +137,26 @@ Privacy guardrails that no toggle can turn off, enforced in code:
   tools and EXIF GPS, and the report becomes a privacy audit of what the image exposes.
 - Geocoding never resolves to an individual dwelling.
 
+## Verification desk: domains, links, archives, posts, media
+
+Content and infrastructure OSINT, in the dashboard's **Verify** tab or the CLI:
+
+```bash
+skywatch domain example.com            # DNS, RDAP registration (personal data redacted), CT logs, hosting, risk signals
+skywatch link "https://bit.ly/…"       # safe redirect expansion + phishing indicators (homoglyphs, lookalikes, offsite forms)
+skywatch archive example.com --when 2015   # Wayback: closest snapshot + content-version timeline
+skywatch verify-post <public-url> --claimed-time 2026-11-30T08:00:00Z   # metadata, archive, media, consistency findings
+skywatch provenance photo.jpg          # C2PA content credentials, AI-generation declarations, generator traces
+skywatch forensics photo.jpg --out-dir out/   # JPEG quality, ELA and noise heatmaps (hints, not proof)
+```
+
+Every URL is fetched through an SSRF-safe fetcher: public IPs only, the connection is pinned to the
+vetted IP, each redirect is re-checked, no cookies, and JavaScript never runs. Author and account
+fields are never collected.
+
+**Non-goals, by design:** phone-number lookup, username or account enumeration, face recognition,
+locating private homes, and tracking individuals.
+
 ## Security
 
 The platform's own attack surface is part of the design: spoofed nodes (HMAC, replay

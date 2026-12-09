@@ -101,6 +101,20 @@
   .drop { border: 1px dashed #38506e; border-radius: 6px; padding: 14px; text-align: center; color: var(--dim); cursor: pointer; }
   .drop:hover, .drop.over { border-color: var(--accent); color: var(--text); }
   .thumb { max-width: 100%; border-radius: 5px; border: 1px solid var(--line); display: block; margin-top: 8px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; margin-bottom: 10px; }
+  .seg button { flex: 1; background: none; border: 0; color: var(--dim); padding: 7px 0; font: inherit; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: #233455; color: var(--text); }
+  .field { margin-bottom: 8px; } .field label { display: block; color: var(--dim); font-size: 12px; margin-bottom: 3px; }
+  .field input.text { width: 100%; }
+  .kv td:first-child { color: var(--dim); width: 38%; }
+  .tag.high { color: var(--unknown); border-color: #6a2b2b; } .tag.medium { color: var(--warn); border-color: #5a4720; }
+  .tag.low { color: var(--accent); border-color: #2c3b5c; } .tag.info { color: var(--dim); }
+  .wrap { word-break: break-all; }
+  input[type=file] { color: var(--dim); font: inherit; max-width: 100%; }
+  input[type=file]::file-selector-button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 4px; padding: 5px 10px; margin-right: 8px; font: inherit; cursor: pointer; }
+  input[type=file]::file-selector-button:hover { border-color: var(--accent); }
   textarea.text { width: 100%; min-height: 64px; resize: vertical; }
   @media (prefers-reduced-motion: reduce) { .sw, .sw::after { transition: none; } }
   @media (prefers-reduced-motion: no-preference) {
@@ -129,12 +143,14 @@
       <button data-pane="replay" role="tab">Replay</button>
       <button data-pane="integrity" role="tab">Integrity</button>
       <button data-pane="photo" role="tab">Photo</button>
+      <button data-pane="verify" role="tab">Verify</button>
     </nav>
     <section class="pane on" id="incidents"></section>
     <section class="pane" id="timeline"></section>
     <section class="pane" id="replay"></section>
     <section class="pane" id="integrity"></section>
     <section class="pane" id="photo"></section>
+    <section class="pane" id="verify"></section>
   </aside>
 </main>
 <footer>
@@ -544,7 +560,124 @@ function showPhotoReport(R) {
   $("#dlgBody").querySelectorAll("[data-src]").forEach(b => b.onclick = () => showSource(b.dataset.src));
 }
 
+
+// ------------------------------------------------------------------ Verification desk
+const VMODES = {
+  domain: { label: "Domain", fields: [["domain", "Domain", "example.com"]], checks: [["ct", "Certificate transparency (slow)", true]] },
+  link: { label: "Link", fields: [["url", "Link", "https://bit.ly/…"]], checks: [["fetch", "Follow the link safely (no JavaScript)", true]] },
+  archive: { label: "Archive", fields: [["url", "URL", "https://example.com/page"], ["when", "Closest to (YYYYMMDD, optional)", "20240626"]], checks: [] },
+  post: { label: "Post", fields: [["url", "Public post or article URL", "https://…"], ["claimed_time", "Claimed time (optional)", "2026-11-30T08:00:00Z"],
+    ["claimed_place", "Claimed place (optional)", "City centre"]], checks: [], file: true },
+  media: { label: "Media", fields: [], checks: [], file: true, fileRequired: true },
+};
+let vmode = "domain", vfile = null;
+const safeUrl = u => (typeof u === "string" && /^https?:\/\//i.test(u)) ? u : null;
+const link = (u, text) => safeUrl(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer" class="wrap" style="color:var(--accent)">${esc(text || u)}</a>` : esc(text || u || "–");
+const sevTag = s => `<span class="tag ${esc(s)}">${esc(s)}</span>`;
+const kv = rows => `<table class="kv">${rows.filter(r => r[1] !== undefined && r[1] !== null && r[1] !== "").map(([k, v]) => `<tr><td>${esc(k)}</td><td class="wrap">${v}</td></tr>`).join("")}</table>`;
+const errs = e => e && Object.keys(e).length ? `<div class="banner">Partial results: ${Object.entries(e).map(([k, v]) => `${esc(k)}: ${esc(v)}`).join("<br>")}</div>` : "";
+
+function renderVerify() {
+  const m = VMODES[vmode];
+  let h = `<h3>Verification desk</h3><p class="dim">Content and infrastructure only. No phone, username or person lookups.</p>
+    <div class="seg" role="tablist">${Object.entries(VMODES).map(([k, v]) => `<button data-vm="${k}" class="${k === vmode ? "on" : ""}">${v.label}</button>`).join("")}</div>`;
+  for (const [k, label, ph] of m.fields) h += `<div class="field"><label for="vf_${k}">${esc(label)}</label><input id="vf_${k}" class="text" placeholder="${esc(ph)}" autocomplete="off"></div>`;
+  for (const [k, label, on] of m.checks) h += `<label class="toggle"><input type="checkbox" role="switch" id="vc_${k}" ${on ? "checked" : ""}><span class="sw" aria-hidden="true"></span><span><b>${esc(label)}</b></span></label>`;
+  if (m.file) h += `<div class="field"><label for="vfile">Image${m.fileRequired ? "" : " from the post (optional)"}</label><input type="file" id="vfile" accept="image/jpeg,image/png,image/webp"></div>`;
+  h += `<div class="row" style="margin-top:8px"><button class="btn primary" id="vgo">Run</button><span id="vmsg" class="dim" role="status" aria-live="polite"></span></div><div id="vout"></div>`;
+  $("#verify").innerHTML = h;
+  $("#verify").querySelectorAll("[data-vm]").forEach(b => b.onclick = () => { vmode = b.dataset.vm; vfile = null; renderVerify(); });
+  if (m.file) $("#vfile").onchange = e => { const f = e.target.files[0]; if (!f) return;
+    if (f.size > 20e6) { $("#vmsg").textContent = "Max 20 MB."; return; }
+    const rd = new FileReader(); rd.onload = () => vfile = rd.result; rd.readAsDataURL(f); };
+  $("#verify").querySelectorAll("input.text").forEach(i => i.onkeydown = e => { if (e.key === "Enter") $("#vgo").click(); });
+  $("#vgo").onclick = runVerify;
+}
+
+async function runVerify() {
+  const m = VMODES[vmode], body = {};
+  for (const [k] of m.fields) { const v = $("#vf_" + k).value.trim(); if (v) body[k] = v; }
+  for (const [k] of m.checks) body[k] = $("#vc_" + k).checked;
+  if (m.fileRequired && !vfile) { $("#vmsg").textContent = "Choose an image first."; return; }
+  if (vfile) body.image_b64 = vfile;
+  if (m.fields.length && !body[m.fields[0][0]]) { $("#vmsg").textContent = `Enter a ${m.fields[0][1].toLowerCase()}.`; return; }
+  $("#vgo").disabled = true; $("#vmsg").textContent = "Working… public sources can take up to a minute."; $("#vout").innerHTML = "";
+  const t0 = performance.now();
+  try {
+    const r = await post(`/api/osint/${vmode}`, body);
+    $("#vout").innerHTML = ({ domain: vDomain, link: vLink, archive: vArchive, post: vPost, media: vMedia })[vmode](r);
+    $("#vmsg").textContent = `Done in ${((performance.now() - t0) / 1000).toFixed(1)} s.`;
+  } catch (e) { $("#vmsg").textContent = "Error: " + e.message; }
+  $("#vgo").disabled = false;
+}
+
+function vDomain(r) {
+  const d = r.rdap || {}, dns = r.dns || {}, c = r.certificates || {};
+  let h = errs(r.errors) + `<h3>${esc(r.domain)}</h3>`;
+  if (r.signals.length) h += `<div style="margin-bottom:8px">${r.signals.map(x => `<span class="tag medium" style="display:inline-block;margin:2px">${esc(x)}</span>`).join("")}</div>`;
+  h += kv([["Registered domain", esc(r.registered_domain)], ["Registrar", d.registrar ? esc(d.registrar.name || "") + (d.registrar.iana_id ? ` <span class="dim">IANA ${esc(d.registrar.iana_id)}</span>` : "") : null],
+    ["Registrant organisation", d.registrant_organization ? esc(d.registrant_organization) : (d.available ? '<span class="dim">not public / a person (redacted)</span>' : null)],
+    ["Registered", esc(d.registered || "")], ["Expires", esc(d.expires || "")], ["DNSSEC", d.available ? (d.dnssec ? "on" : "off") : null],
+    ["Status", esc((d.status || []).join(", "))], ["Nameservers", esc((d.nameservers || []).join(", "))],
+    ["A / AAAA", esc([...(dns.A || []), ...(dns.AAAA || [])].join(", "))], ["MX", esc((dns.apex_MX || dns.MX || []).join(", "))]]);
+  if (r.hosting.length) h += `<h3>Hosting</h3>` + kv(r.hosting.map(x => [x.ip, esc([x.network, x.organization, x.country].filter(Boolean).join(" · "))]));
+  if (c.certificates !== undefined) h += `<h3>Certificate transparency</h3>` + kv([["Certificates (unexpired)", esc(c.certificates)], ["Hostnames", esc(c.hostname_count)],
+    ["First / last issued", esc(`${c.first_seen || "–"} / ${c.last_seen || "–"}`)], ["Issuers", esc(Object.keys(c.issuers || {}).join(", "))]]) +
+    (c.hostnames && c.hostnames.length ? `<p class="mono dim wrap">${c.hostnames.slice(0, 40).map(esc).join(" · ")}${c.hostnames.length > 40 ? " …" : ""}</p>` : "");
+  return h;
+}
+
+function vIndicators(list) {
+  if (!list.length) return `<p class="dim">No indicators.</p>`;
+  return `<table>${list.map(i => `<tr><td>${sevTag(i.severity)}</td><td class="mono">${esc(i.id)}</td><td>${esc(i.detail)}</td></tr>`).join("")}</table>`;
+}
+
+function vLink(r) {
+  let h = (r.error ? `<div class="banner">${esc(r.error)}</div>` : "") + `<h3>Risk ${sevTag(r.risk)}</h3>`;
+  h += kv([["Host", esc(r.host_unicode && r.host_unicode !== r.host ? `${r.host_unicode} (${r.host})` : r.host)], ["Registered domain", esc(r.registered_domain)],
+    ["Final URL", r.final_url ? link(r.final_url) : null], ["Page title", r.page && r.page.title ? esc(r.page.title) : null]]);
+  h += `<h3>Indicators</h3>` + vIndicators(r.indicators);
+  if (r.chain.length) h += `<h3>Redirect chain</h3><table>${r.chain.map(c => `<tr><td class="mono">${esc(c.status ?? "–")}</td><td class="wrap">${esc(c.url)}</td></tr>`).join("")}</table>`;
+  return h;
+}
+
+function vArchive(r) {
+  const t = r.timeline || {}, c = r.closest;
+  let h = errs(r.errors);
+  h += `<h3>Closest snapshot</h3>` + (c ? kv([["Captured", esc(c.captured_utc)], ["Snapshot", link(c.snapshot_url, "open in Wayback")]]) : `<p class="dim">Not archived.</p>`);
+  if (t.content_versions !== undefined) h += `<h3>Timeline</h3>` + kv([["First seen", esc(t.first_seen_utc || "–")], ["Last seen", esc(t.last_seen_utc || "–")],
+    ["Content versions", esc(`${t.content_versions}${t.versions_truncated_at_limit ? "+ (truncated)" : ""}`)],
+    ["Changes per year", esc(Object.entries(t.version_changes_per_year || {}).map(([y, n]) => `${y}: ${n}`).join(", "))]]);
+  h += `<p>${link(r.save_now_url, "Save a new snapshot (opens Wayback; nothing is submitted automatically)")}</p>`;
+  return h;
+}
+
+function vMediaCard(m, urls) {
+  const p = m.provenance || {}, f = m.forensics || {}, e = f.ela || {};
+  let h = `<div class="card" style="cursor:default"><b>${esc(m.source || "image")}</b> ${m.size ? `<span class="dim">${esc(m.size.join("×"))}</span>` : ""}`;
+  h += kv([["C2PA", p.c2pa_present ? (p.c2pa_validated === true ? "present, intact" + (p.c2pa_signer_trusted ? ", trusted signer" : ", signer unverified") : p.c2pa_validated === false ? '<span class="tag high">present, integrity FAILED</span>' : "present, not validated") : "none"],
+    ["Declared source", p.digital_source_meaning ? esc(p.digital_source_meaning) : null], ["Generator traces", p.generator_fingerprints && p.generator_fingerprints.length ? esc(p.generator_fingerprints.join("; ")) : null],
+    ["Camera time", m.exif_datetime_original ? esc(m.exif_datetime_original) : null], ["JPEG quality", f.jpeg_quality_estimate ? esc(f.jpeg_quality_estimate + (f.jpeg_tables_standard === false ? " (non-standard encoder)" : "")) : null],
+    ["ELA", esc(`${e.pattern || "–"}: ${e.meaning || ""}`)]]);
+  if (urls && urls.length) h += `<div class="row" style="flex-wrap:wrap">${urls.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer"><img src="${esc(u)}" alt="forensic heatmap" style="height:80px;border-radius:4px;border:1px solid var(--line)"></a>`).join("")}</div>`;
+  return h + `<p class="dim" style="margin:6px 0 0">Hints, not proof.</p></div>`;
+}
+
+function vMedia(r) { return vMediaCard({ source: "uploaded image", provenance: r.provenance, forensics: r.forensics }, r.artifact_urls) + `<ul class="dim">${(r.provenance.notes || []).map(n => `<li>${esc(n)}</li>`).join("")}</ul>`; }
+
+function vPost(r) {
+  const p = r.page || {}, t = (r.archive || {}).timeline || {};
+  let h = errs(r.errors) + `<p class="dim">${esc(r.privacy_note)}</p><h3>Findings</h3>`;
+  h += r.findings.length ? `<table>${r.findings.map(f => `<tr><td>${sevTag(f.severity)}</td><td>${esc(f.detail)}</td><td class="dim mono">${esc(f.based_on.join(", "))}</td></tr>`).join("")}</table>` : `<p class="dim">No inconsistencies found in what could be checked.</p>`;
+  h += `<h3>Page</h3>` + kv([["Title", esc(p.title || "")], ["Site", esc(p.site_name || "")], ["Published", esc(p.published_time || "")], ["Final URL", p.final_url ? link(p.final_url) : null], ["Note", p.note ? esc(p.note) : null]]);
+  if (t.first_seen_utc) h += `<h3>Archive</h3>` + kv([["First seen", esc(t.first_seen_utc)], ["Last seen", esc(t.last_seen_utc)], ["Versions", esc(t.content_versions)]]);
+  if (r.media.length) h += `<h3>Media</h3>` + r.media.map(m => vMediaCard(m, (r.artifact_urls || []).filter(u => (m.forensics.artifacts ? Object.values(m.forensics.artifacts) : []).some(a => u.endsWith("/" + a.split("/").pop()))))).join("");
+  if (Object.keys(r.reverse_search || {}).length) h += `<h3>Reverse image search</h3><p>${Object.entries(r.reverse_search).map(([k, u]) => link(u, k.replace("_", " "))).join(" · ")}</p><p class="dim">Opens the search engine in your browser; nothing is scraped.</p>`;
+  return h;
+}
+
 renderPhoto();
+renderVerify();
 $("#scrub").oninput = draw; $("#win").onchange = draw;
 $("#play").onclick = () => {
   if (playing) { clearInterval(playing); playing = null; $("#play").textContent = "▶"; return; }
