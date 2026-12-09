@@ -127,6 +127,7 @@ def test_web_tools_offline_and_registry_privacy(scenario):
 
 def test_http_allowlist(scenario):
     import pytest
+
     from skywatch.agent.tools.base import ToolContext
     ctx = ToolContext(scenario, None, offline=False)
     with pytest.raises(PermissionError):
@@ -135,7 +136,8 @@ def test_http_allowlist(scenario):
 
 def test_gemini_falls_back_when_quota_exhausted():
     import httpx
-    from skywatch.agent.brain import GeminiBrain, SKIP_SIGNATURE
+
+    from skywatch.agent.brain import SKIP_SIGNATURE, GeminiBrain
     seen = []
 
     def handler(req: httpx.Request) -> httpx.Response:

@@ -15,8 +15,9 @@ import json
 import os
 import sqlite3
 import time
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import httpx
 
@@ -116,7 +117,8 @@ class AdsbStore:
 
     def add(self, rows: Iterable[dict[str, Any]]) -> int:
         cols = ("icao24", "t", "lat", "lon", "alt_m", "gs_mps", "track_deg", "callsign", "category", "nic", "nacp", "source")
-        cur = self.db.executemany(f"INSERT OR IGNORE INTO positions VALUES ({','.join('?' * len(cols))})",
+        # only "?" placeholders are interpolated; values are always bound parameters
+        cur = self.db.executemany(f"INSERT OR IGNORE INTO positions VALUES ({','.join('?' * len(cols))})",  # noqa: S608
                                   [tuple(r.get(c) for c in cols) for r in rows])
         self.db.commit()
         return cur.rowcount

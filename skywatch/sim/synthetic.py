@@ -126,7 +126,7 @@ def generate(seed: int = 7, n_adsb: int = 45, n_drones: int = 6, n_dark_heli: in
 
     tracks: list[Track] = []
     registry: dict[str, dict[str, str]] = {}
-    for i in range(n_adsb):
+    for _ in range(n_adsb):
         cls = rng.choices(["jet", "prop", "helicopter"], weights=[0.6, 0.25, 0.15])[0]
         cats, spd, alt, cpa_km = CLASS_PROFILE[cls]
         icao = f"{rng.randrange(0x400000, 0x4FFFFF):06x}"
@@ -208,7 +208,7 @@ def generate(seed: int = 7, n_adsb: int = 45, n_drones: int = 6, n_dark_heli: in
         emit(tr, cls, f"unknown:{cls}:{tr.icao24}")
 
     noise_conf = {"bird": {"drone": 4, "prop": 1.5}, "wind": {"jet": 4, "prop": 1.5}, "road": {"prop": 3, "helicopter": 2, "jet": 2}}
-    for i in range(n_noise):
+    for _ in range(n_noise):
         st = rng.choice(stations)
         kind = rng.choice(["bird", "wind", "road"])
         hard = rng.random() < 0.2  # sounds a lot like an aircraft

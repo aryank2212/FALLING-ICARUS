@@ -12,8 +12,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from ..models import Station, Track
 from ..geo import speed_of_sound
+from ..models import Station, Track
 
 
 @dataclass

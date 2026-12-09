@@ -1,5 +1,4 @@
 import datetime as dt
-import io
 
 import numpy as np
 import pytest
@@ -15,7 +14,9 @@ from skywatch.imaging.sun import solar_position
 def _gps_ifd(lat, lon):
     def dms(x):
         x = abs(x)
-        d = int(x); m = int((x - d) * 60); s = (x - d - m / 60) * 3600
+        d = int(x)
+        m = int((x - d) * 60)
+        s = (x - d - m / 60) * 3600
         return (d, m, round(s, 2))
     return {1: "N" if lat >= 0 else "S", 2: dms(lat), 3: "E" if lon >= 0 else "W", 4: dms(lon)}
 
@@ -28,7 +29,9 @@ def photo(tmp_path):
     arr[100:200, 300:600] = 230  # a bright 'sign'
     im = Image.fromarray(arr)
     exif = Image.Exif()
-    exif[0x010F] = "TestMake"; exif[0x0110] = "TestPhone"; exif[0x0132] = "2025:05:01 10:00:00"
+    exif[0x010F] = "TestMake"
+    exif[0x0110] = "TestPhone"
+    exif[0x0132] = "2025:05:01 10:00:00"
     exif[0x8825] = _gps_ifd(48.8584, 2.2945)
     p = tmp_path / "street.jpg"
     im.save(p, exif=exif, quality=90)
@@ -78,9 +81,9 @@ def test_enhance_modes_keep_size():
 
 
 def test_sun_position_reference():
-    s = solar_position(51.4769, 0.0, dt.datetime(2024, 6, 21, 12, 0, tzinfo=dt.timezone.utc))
+    s = solar_position(51.4769, 0.0, dt.datetime(2024, 6, 21, 12, 0, tzinfo=dt.UTC))
     assert s["elevation_deg"] == pytest.approx(61.9, abs=0.3) and s["azimuth_deg"] == pytest.approx(179, abs=1.5)
-    assert solar_position(51.4769, 0.0, dt.datetime(2024, 6, 21, 0, 0, tzinfo=dt.timezone.utc))["daylight"] is False
+    assert solar_position(51.4769, 0.0, dt.datetime(2024, 6, 21, 0, 0, tzinfo=dt.UTC))["daylight"] is False
 
 
 def test_scripted_photo_report(photo, tmp_path):
@@ -223,7 +226,9 @@ def test_all_toggles_off_keep_the_hard_guardrails(photo, tmp_path):
 
 def test_dashboard_photo_endpoints(photo, tmp_path):
     import base64
+
     from fastapi.testclient import TestClient
+
     from skywatch.dashboard.app import create_app
     from skywatch.sim.synthetic import generate
     c = TestClient(create_app(generate(seed=103), data_dir=tmp_path, brain_kind="scripted"))

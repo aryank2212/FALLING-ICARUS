@@ -1,5 +1,5 @@
-from .base import Registry, Tool, ToolContext, ToolResult, validate_args
 from . import local, web
+from .base import Registry, Tool, ToolContext, ToolResult, validate_args
 
 
 def default_registry() -> Registry:

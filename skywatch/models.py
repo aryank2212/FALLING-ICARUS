@@ -6,7 +6,7 @@ import bisect
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from .geo import haversine_m, bearing_deg
+from .geo import bearing_deg, haversine_m
 
 # Acoustic classes the audio layer reports. Aircraft classes first.
 AIRCRAFT_CLASSES = ("jet", "prop", "helicopter", "drone")

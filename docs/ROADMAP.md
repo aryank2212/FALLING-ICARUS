@@ -39,7 +39,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 
 ### Foundation
 1. ✅ CI: GitHub Actions running pytest on 3.11 to 3.13 (L1)
-2. ⬜ Lint: ruff config and fixes, run in CI (L1)
+2. ✅ Lint: ruff config and fixes, run in CI (L1)
 3. ⬜ Type checks: mypy on fusion/ and agent/ (L1)
 4. ⬜ Reproducible installs: uv lockfile (L1)
 5. ⬜ Secret scanning: gitleaks config in CI (L13)

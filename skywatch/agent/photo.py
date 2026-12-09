@@ -15,15 +15,14 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
 
-from ..imaging.clean import detect_faces, blur_boxes, enhance, privacy_clean, save_export, select
+from ..imaging.clean import blur_boxes, detect_faces, enhance, privacy_clean, save_export, select
 from ..imaging.core import Metadata, fit, load, to_jpeg_b64
 from ..imaging.sun import solar_position
 from .brain import Brain, BrainTurn, ToolCall, make_brain
@@ -222,7 +221,7 @@ def sun_position(ctx: ToolContext, lat: float, lon: float, utc_time: str) -> Too
     import datetime as dt
     t = dt.datetime.fromisoformat(utc_time.replace("Z", "+00:00"))
     if t.tzinfo is None:
-        t = t.replace(tzinfo=dt.timezone.utc)
+        t = t.replace(tzinfo=dt.UTC)
     return ToolResult({"lat": lat, "lon": lon, "utc": t.isoformat(), **solar_position(lat, lon, t),
                        "how_to_use": "Compare shadow_azimuth_deg with shadow direction in the image (needs a known "
                                      "camera heading) and shadow length ratio with object heights."}, "A", "local:noaa_solar")

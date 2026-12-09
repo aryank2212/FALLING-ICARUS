@@ -146,8 +146,8 @@ class GeminiBrain(Brain):
                     for d in r.json()["error"].get("details", []):
                         if "retryDelay" in d:
                             delay = float(str(d["retryDelay"]).rstrip("s"))
-                except Exception:
-                    pass
+                except (KeyError, TypeError, ValueError):  # malformed error body: use plain backoff
+                    delay = 0.0
                 if delay > 30 or attempt == 3:
                     raise ModelUnavailable(f"{model}: quota exhausted (retry in {delay:.0f}s)")
                 time.sleep(max(delay, 2.0 * 2 ** attempt))
@@ -256,12 +256,12 @@ class ScriptedBrain(Brain):
         if self._plan is None:
             i = inc["incident"]
             t0, t1 = i["t_first"] - 600, i["t_last"] + 300
-            plan = [ToolCall("e%d" % k, "event_details", {"event_id": e}) for k, e in enumerate(i["event_ids"][:3])]
+            plan = [ToolCall(f"e{k}", "event_details", {"event_id": e}) for k, e in enumerate(i["event_ids"][:3])]
             plan += [ToolCall("a", "adsb_history", {"t_start": t0, "t_end": t1, "lat": i["lat"], "lon": i["lon"], "radius_km": 25}),
                      ToolCall("n", "neighbour_coverage", {"t": i["t_first"], "window_s": 240}),
                      ToolCall("w", "weather", {"lat": i["lat"], "lon": i["lon"], "t": i["t_first"]}),
                      ToolCall("o", "osm_nearby", {"lat": i["lat"], "lon": i["lon"], "radius_m": 5000})]
-            plan += [ToolCall("h%d" % k, "node_health", {"node_id": n}) for k, n in enumerate(i["node_ids"])]
+            plan += [ToolCall(f"h{k}", "node_health", {"node_id": n}) for k, n in enumerate(i["node_ids"])]
             self._plan = plan
         done = {m["call_id"] for m in history if m["role"] == "tool"}
         pending = [c for c in self._plan if c.id not in done]

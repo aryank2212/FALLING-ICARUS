@@ -71,8 +71,8 @@ def run_test(seeds: list[int], p: FusionParams, with_agent: bool = True) -> dict
         n_incidents += len(out.incidents)
         chains_multi += sum(len(c.stations) > 1 for c in out.chains)
         if with_agent and out.incidents:
-            from ..agent.investigator import investigate_incident
             from ..agent.brain import ScriptedBrain
+            from ..agent.investigator import investigate_incident
             for inc in out.incidents[:3]:
                 t = time.perf_counter()
                 investigate_incident(inc, out, sc, brain=ScriptedBrain())

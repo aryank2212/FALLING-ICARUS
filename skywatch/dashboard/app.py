@@ -144,7 +144,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
         try:
             brain = make_brain(brain_kind)
         except RuntimeError as e:
-            raise HTTPException(400, str(e))
+            raise HTTPException(400, str(e)) from e
         rep = investigate_incident(inc, out, world, brain=brain)
         d = rep.to_dict()
         state.report_path(inc.event_ids[0]).write_text(json.dumps(d))
@@ -197,6 +197,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
         import base64
         import binascii
         import hashlib
+
         from ..agent.photo import PhotoSettings
         raw = await req.body()
         if len(raw) > 30_000_000:
@@ -205,7 +206,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
             b = json.loads(raw)
             data = base64.b64decode(str(b.get("image_b64", "")).split(",")[-1], validate=True)
         except (json.JSONDecodeError, binascii.Error, ValueError):
-            raise HTTPException(400, "send JSON with image_b64")
+            raise HTTPException(400, "send JSON with image_b64") from None
         if not data[:3] == b"\xff\xd8\xff" and not data[:8] == b"\x89PNG\r\n\x1a\n" and not data[:4] == b"RIFF":
             raise HTTPException(415, "JPEG, PNG or WebP only")
         sha = hashlib.sha256(data).hexdigest()
@@ -219,13 +220,14 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
     async def photo_clean(req: Request) -> dict[str, Any]:
         import base64
         import io
+
         from ..imaging.clean import privacy_clean, save_export
         from ..imaging.core import load
         b, path, st = await _upload(req)
         try:
             im, md = load(path)
         except Exception as e:
-            raise HTTPException(400, f"cannot read image: {type(e).__name__}")
+            raise HTTPException(400, f"cannot read image: {type(e).__name__}") from e
         regions = [(r["x0"], r["y0"], r["x1"], r["y1"]) for r in (b.get("regions") or [])
                    if all(isinstance(r.get(k), (int, float)) and 0 <= r[k] <= 1 for k in ("x0", "y0", "x1", "y1"))]
         r = privacy_clean(im, list(md.fields), regions, blur_faces=st.blur_faces_export)
@@ -238,13 +240,14 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
     @app.post("/api/photo/investigate")
     async def photo_investigate(req: Request) -> dict[str, Any]:
         from starlette.concurrency import run_in_threadpool
+
         from ..agent.photo import investigate_photo
         b, path, st = await _upload(req)
         caps = [str(c)[:4000] for c in (b.get("captions") or []) if str(c).strip()][:10]
         try:
             brain = make_brain(brain_kind)
         except RuntimeError as e:
-            raise HTTPException(400, str(e))
+            raise HTTPException(400, str(e)) from e
         case_dir = photos_dir / path.stem
         rep = await run_in_threadpool(investigate_photo, path, caps, brain, False, case_dir, 20, st)
         d = rep.to_dict()
@@ -268,12 +271,12 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
         try:
             payload = json.loads(raw)
         except json.JSONDecodeError:
-            raise HTTPException(400, "invalid JSON")
+            raise HTTPException(400, "invalid JSON") from None
         with state.lock:
             try:
                 ev, st = state.gateway.verify(payload)
             except NodeRejected as e:
-                raise HTTPException(403, f"rejected: {e}")
+                raise HTTPException(403, f"rejected: {e}") from e
             if st.node_id not in {s.node_id for s in state.out.stations}:
                 state.world.stations.append(st)
                 state.out.stations.append(st)
