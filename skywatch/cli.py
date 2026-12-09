@@ -244,6 +244,12 @@ def cmd_provenance(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_forensics(a: argparse.Namespace) -> int:
+    from .osint.forensics import analyze_forensics
+    print(json.dumps(analyze_forensics(a.file, a.out_dir).to_dict(), indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _load_dotenv()
     ap = argparse.ArgumentParser(prog="skywatch", description="Passive airspace awareness with unidentified event triage")
@@ -355,6 +361,11 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("provenance", help="content credentials (C2PA), AI-generation declarations, generator fingerprints")
     p.add_argument("file")
     p.set_defaults(fn=cmd_provenance)
+
+    p = sub.add_parser("forensics", help="image forensics hints: JPEG quality, ELA and noise maps")
+    p.add_argument("file")
+    p.add_argument("--out-dir", help="write ELA and noise heatmaps here")
+    p.set_defaults(fn=cmd_forensics)
 
     a = ap.parse_args(argv)
     if a.cmd == "serve" and a.live and (a.lat is None or a.lon is None):
