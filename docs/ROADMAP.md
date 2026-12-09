@@ -43,7 +43,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 3. ⬜ Type checks: mypy on fusion/ and agent/ (L1)
 4. ⬜ Reproducible installs: uv lockfile (L1)
 5. ✅ Secret scanning: gitleaks in CI (L13)
-6. ⬜ Community files: SECURITY.md, CONTRIBUTING.md, issue and PR templates
+6. ✅ Community files: SECURITY.md, CONTRIBUTING.md, issue and PR templates
 
 ### Fusion
 7. ⬜ Wind-aware sound speed from weather in the matcher (L4)
