@@ -83,6 +83,17 @@ protocol in evaluation.md is how to find out by how much.
   image before sharing it; add manual regions as needed.
 - Nominatim and Overpass are free shared services with strict rate limits; heavy use needs your own instance.
 
+## Verification desk (infrastructure and media OSINT)
+- Error level analysis cannot tell a pasted region from simply the sharpest object in a photo:
+  one in-focus subject on a blurred background looks like a splice. "localized" results are
+  pointers for a human, not findings. Detail-driven patterns are labelled "diffuse".
+- ELA thresholds were tuned on synthetic splices plus four real photos. Real-world rates need a
+  labelled set of real edited and unedited images.
+- C2PA validation needs the optional `c2pa-python` package. Without it a manifest is "detected,
+  not validated". Absence of provenance proves nothing, because platforms strip metadata.
+- crt.sh and the Wayback Machine are free, shared and sometimes slow or flaky. Results can be
+  partial, and errors are reported per section.
+
 ## Engineering
 - No authentication on the dashboard. Bind to localhost or put it behind an auth proxy.
 - SQLite and single-process state. Fine for a few nodes, not for a city-wide mesh.
