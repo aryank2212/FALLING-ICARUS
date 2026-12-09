@@ -39,6 +39,7 @@ from ..fusion.feedback import FeedbackLog, suggest_unknown_threshold
 from ..fusion.matcher import FusionParams, decide, score_event
 from ..ingest.node_protocol import NodeGateway, NodeRejected
 from ..pipeline import FusionOutput, redecide, run_fusion
+from ..storage import Store
 
 STATIC = Path(__file__).parent / "static"
 DECISION_ONLY = {"null_prior", "unknown_threshold", "noise_threshold", "noise_override_posterior", "one_to_one", "temperature"}
@@ -51,6 +52,15 @@ class State:
         self.data_dir = data_dir
         (data_dir / "reports").mkdir(parents=True, exist_ok=True)
         self.feedback = FeedbackLog(data_dir / "feedback.jsonl")
+        # SQLite persistence (storage.py): live node events, incident history, report versions, feedback
+        self.store = Store(data_dir / "cases.sqlite")
+        self.store.import_legacy(data_dir)
+        self.live = getattr(world, "name", None) == "live"
+        if self.live:  # a restart must not lose what the phones heard
+            known = {s.node_id for s in world.stations}
+            world.stations.extend(s for s in self.store.stations() if s.node_id not in known)
+            seen = {e.event_id for e in world.events}
+            world.events.extend(e for e in self.store.events() if e.event_id not in seen)
         # per-installation Ed25519 key for signing agent reports (git-ignored data dir, 0600)
         self.signing_key = load_or_create_key(data_dir / "keys" / "report_signing.pem")
         self.public_key_b64 = public_b64(self.signing_key.public_key())
@@ -73,6 +83,7 @@ class State:
         o.chains = build_chains(o.results, tr, o.stations, o.params)
         for inc in o.incidents:
             inc.status = self.status.get(inc.event_ids[0], "open")
+        self.store.upsert_incidents(o.incidents)
 
     def report_path(self, anchor: str, ext: str = "json") -> Path:  # ext: json | md | verdict.json
         safe = "".join(c for c in anchor if c.isalnum() or c in "-_")
@@ -174,6 +185,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
         rep.signed_at, rep.signature = d["signed_at"], d["signature"]
         state.report_path(inc.event_ids[0]).write_text(json.dumps(d, default=str))
         state.report_path(inc.event_ids[0], "md").write_text(rep.markdown())
+        state.store.put_report(inc.event_ids[0], d, rep.markdown())
         verdict_file = state.report_path(inc.event_ids[0], "verdict.json")
         if verdict_file.exists():  # a new report starts without a verdict
             verdict_file.unlink()
@@ -219,6 +231,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
                                         "note": note, "label": str(b.get("label", ""))[:80],
                                         "p_unknown": inc.max_p_unknown, "acoustic_class": inc.acoustic_class,
                                         "params": {k: getattr(state.params, k) for k in DECISION_ONLY}})
+            state.store.add_feedback(entry)
             if verdict in ("confirm", "reject"):
                 state.status[anchor] = "confirmed" if verdict == "confirm" else "rejected"
             if note:
@@ -453,6 +466,8 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
                 state.world.stations.append(st)
                 state.out.stations.append(st)
             state.world.events.append(ev)
+            if state.live:
+                state.store.add_event(ev, st)
             st_cal = next(s for s in state.out.stations if s.node_id == st.node_id)
             cands = score_event(ev, st_cal, state.world.tracks, state.params)
             r = decide(ev, cands, state.params)

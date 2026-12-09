@@ -101,5 +101,5 @@ protocol in evaluation.md is how to find out by how much.
 ## Engineering
 - Dashboard login is one shared token with a self-declared analyst name, not per-user accounts. Use an identity-aware
   proxy if analysts must be individually authenticated.
-- SQLite and single-process state. Fine for a few nodes, not for a city-wide mesh.
+- SQLite (cases.sqlite, WAL) and a single process. Fine for a few nodes, not for a city-wide mesh.
 - The ESP32 firmware and federated learning are not built yet.
