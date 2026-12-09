@@ -226,6 +226,12 @@ def cmd_domain(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_link(a: argparse.Namespace) -> int:
+    from .osint.links import analyze
+    print(json.dumps(analyze(a.url, fetch=not a.no_fetch).to_dict(), indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _load_dotenv()
     ap = argparse.ArgumentParser(prog="skywatch", description="Passive airspace awareness with unidentified event triage")
@@ -322,6 +328,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("domain")
     p.add_argument("--no-ct", action="store_true", help="skip certificate transparency (crt.sh can be slow)")
     p.set_defaults(fn=cmd_domain)
+
+    p = sub.add_parser("link", help="link analysis: safe redirect expansion and phishing indicators")
+    p.add_argument("url")
+    p.add_argument("--no-fetch", action="store_true", help="static checks only; never contact the link")
+    p.set_defaults(fn=cmd_link)
 
     a = ap.parse_args(argv)
     if a.cmd == "serve" and a.live and (a.lat is None or a.lon is None):
