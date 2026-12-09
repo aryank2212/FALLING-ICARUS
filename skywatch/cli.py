@@ -220,6 +220,12 @@ def cmd_clean(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_domain(a: argparse.Namespace) -> int:
+    from .osint.domain import domain_report
+    print(json.dumps(domain_report(a.domain, with_ct=not a.no_ct).to_dict(), indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _load_dotenv()
     ap = argparse.ArgumentParser(prog="skywatch", description="Passive airspace awareness with unidentified event triage")
@@ -311,6 +317,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-faces", action="store_true")
     p.add_argument("--enhance", choices=["text", "lowlight", "denoise"], help="enhance instead of privacy-clean")
     p.set_defaults(fn=cmd_clean)
+
+    p = sub.add_parser("domain", help="domain OSINT: DNS, RDAP (personal data redacted), CT logs, hosting")
+    p.add_argument("domain")
+    p.add_argument("--no-ct", action="store_true", help="skip certificate transparency (crt.sh can be slow)")
+    p.set_defaults(fn=cmd_domain)
 
     a = ap.parse_args(argv)
     if a.cmd == "serve" and a.live and (a.lat is None or a.lon is None):
