@@ -18,6 +18,7 @@ dependencies = [
 # Heavy, optional perception backends. The core pipeline never needs them.
 audio = ["torch", "panns-inference", "soundfile"]
 vision = ["torch", "rfdetr", "transformers", "pillow"]
+provenance = ["c2pa-python>=0.39"]   # cryptographic validation of C2PA content credentials
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
