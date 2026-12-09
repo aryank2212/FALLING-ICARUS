@@ -93,6 +93,10 @@ protocol in evaluation.md is how to find out by how much.
   not validated". Absence of provenance proves nothing, because platforms strip metadata.
 - crt.sh and the Wayback Machine are free, shared and sometimes slow or flaky. Results can be
   partial, and errors are reported per section.
+- The shadow check turns image directions into compass bearings through one reference line the
+  analyst measured on a map; an error there shifts the azimuth one-for-one. Elevation from shadow
+  length assumes overhead or rectified imagery and flat ground, so leave it blank for oblique
+  street-level photos. A match only means "not ruled out": the same shadow repeats on other dates.
 
 ## Engineering
 - No authentication on the dashboard. Bind to localhost or put it behind an auth proxy.
