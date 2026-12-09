@@ -39,7 +39,7 @@ from ..ingest.node_protocol import NodeGateway, NodeRejected
 from ..pipeline import FusionOutput, redecide, run_fusion
 
 STATIC = Path(__file__).parent / "static"
-DECISION_ONLY = {"null_prior", "unknown_threshold", "noise_threshold", "noise_override_posterior", "one_to_one"}
+DECISION_ONLY = {"null_prior", "unknown_threshold", "noise_threshold", "noise_override_posterior", "one_to_one", "temperature"}
 
 
 class State:

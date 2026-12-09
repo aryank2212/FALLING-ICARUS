@@ -44,6 +44,8 @@ class FusionParams:
     wind_speed_mps: float = 0.0
     wind_from_deg: float = 0.0
     # one track pass explains at most one event per node (fusion/assignment.py, #8)
+    # temperature scaling of all log-likelihoods before normalising (eval/calibration.py, #13)
+    temperature: float = 1.0
     one_to_one: bool = False            # off by default: see docs/evaluation.md for the trade-off
     # range at which each class is heard 50% of the time, and logistic scale
     audible_r50_m: dict[str, float] = field(default_factory=lambda: {
@@ -208,8 +210,9 @@ def decide(ev: AcousticEvent, cands: list[Candidate], p: FusionParams) -> MatchR
     # audibility (already in ll_range); unidentified sources contribute at relative
     # rate null_prior. The prior is NOT split across candidates, so a crowded sky
     # does not make every event look unidentified.
-    logs = [c.log_likelihood for c in cands]
-    logs.append(math.log(p.null_prior) + null_ll)
+    temp = p.temperature if p.temperature > 0 else 1.0
+    logs = [c.log_likelihood / temp for c in cands]
+    logs.append((math.log(p.null_prior) + null_ll) / temp)
     m = max(logs)
     z = sum(math.exp(x - m) for x in logs)
     for c, lw in zip(cands, logs):

@@ -62,6 +62,22 @@ def tune(seeds: list[int]) -> tuple[FusionParams, list[dict[str, Any]]]:
     return FusionParams(**table[0]["params"]), table
 
 
+def calibrate(p: FusionParams) -> dict[str, Any]:
+    """Fit the temperature on dev seeds, then score calibration on the held-out seeds."""
+    from .calibration import fit_temperature, summary
+    dev = [generate(seed=s) for s in DEV_SEEDS]
+    douts = [run_fusion(sc.stations, sc.tracks, sc.events, p, weather=sc.context.get("weather")) for sc in dev]
+    t, curve = fit_temperature([o.scored for o in douts], douts[0].params)
+    sets = []
+    for s in TEST_SEEDS:
+        sc = generate(seed=s)
+        q = FusionParams.from_dict({**p.to_dict(), "temperature": t})
+        sets.append((sc.events, run_fusion(sc.stations, sc.tracks, sc.events, q, weather=sc.context.get("weather")).results))
+    nll = dict(curve)
+    return {"temperature": t, "nll_at_1": nll.get(1.0, float("nan")), "nll_at_best": nll[t], "curve": curve,
+            "test": summary(sets)}
+
+
 def run_test(seeds: list[int], p: FusionParams, with_agent: bool = True, use_weather: bool = True) -> dict[str, Any]:
     evals, calib_err, gnss_hits, fusion_lat, report_lat, n_incidents, chains_multi = [], [], 0, [], [], 0, 0
     for s in seeds:
@@ -185,9 +201,42 @@ question is "which aircraft was that?" rather than "what should I look at?".
 """
 
 
+def calibration_section(cal: dict[str, Any] | None) -> str:
+    if not cal:
+        return ""
+    def table(bins: list[dict[str, Any]]) -> str:
+        rows = "\n".join(f"| {b['lo']:.1f}-{b['hi']:.1f} | {b['n']} | {b['mean_pred']:.2f} | {b['frac_true']:.2f} |" for b in bins)
+        return "| predicted | n | mean predicted | observed |\n|---|---|---|---|\n" + rows
+    m, u = cal["test"]["match"], cal["test"]["unknown"]
+    return f"""
+## Posterior calibration (held-out test set)
+
+Is "p = 0.8" right 80% of the time? Temperature T divides every log-likelihood before the
+posterior is normalised. It is fit on dev seeds by minimising the negative log posterior of the true
+hypothesis: **T = {cal['temperature']}** (dev NLL {cal['nll_at_1']:.3f} at T = 1, {cal['nll_at_best']:.3f} at the best T).
+T = 1 means the likelihood model is already calibrated on this generator and nothing is rescaled.
+
+| question | n | ECE | Brier |
+|---|---|---|---|
+| best candidate is the true aircraft | {m['n']} | {m['ece']:.3f} | {m['brier']:.3f} |
+| p(unknown) vs. truly no ADS-B | {u['n']} | {u['ece']:.3f} | {u['brier']:.3f} |
+
+### Reliability: best-candidate posterior
+
+{table(m['bins'])}
+
+### Reliability: p(unknown)
+
+{table(u['bins'])}
+
+Calibration on synthetic data says the likelihood terms match the generator, not the world. Re-fit T on
+labelled real recordings (`skywatch calibration --session DIR`) before trusting real-world posteriors.
+"""
+
+
 def write_markdown(path: Path, best: FusionParams, table: list[dict[str, Any]], test: dict[str, Any],
                    ablation: dict[str, Any], default: dict[str, Any], no_weather: dict[str, Any] | None = None,
-                   o2o: dict[str, Any] | None = None) -> None:
+                   o2o: dict[str, Any] | None = None, cal: dict[str, Any] | None = None) -> None:
     tm, uf = test["track_matching"], test["unknown_flag"]
     md = f"""# Evaluation report
 
@@ -245,7 +294,7 @@ Outcome counts (truth -> decision): `{json.dumps(test['counts'])}`
 | Track matching F1 | {tm['f1']:.3f} | {ablation['track_matching']['f1']:.3f} |
 | Unknown flag F1 | {uf['f1']:.3f} | {ablation['unknown_flag']['f1']:.3f} |
 | ADS-B wrongly flagged unknown | {test['adsb_flagged_unknown_rate']:.3f} | {ablation['adsb_flagged_unknown_rate']:.3f} |
-{weather_section(test, no_weather)}{one_to_one_section(test, o2o)}
+{weather_section(test, no_weather)}{one_to_one_section(test, o2o)}{calibration_section(cal)}
 ## Untuned defaults (same test set)
 
 | metric | tuned | defaults |
@@ -339,10 +388,12 @@ def main(argv: list[str] | None = None) -> int:
     default = run_test(TEST_SEEDS, FusionParams(), with_agent=False)
     no_weather = run_test(TEST_SEEDS, best, with_agent=False, use_weather=False)
     o2o = run_test(TEST_SEEDS, FusionParams.from_dict({**best.to_dict(), "one_to_one": True}), with_agent=False)
+    cal = calibrate(best)
     Path(a.out_md).parent.mkdir(parents=True, exist_ok=True)
-    write_markdown(Path(a.out_md), best, table, test, ablation, default, no_weather, o2o)
+    write_markdown(Path(a.out_md), best, table, test, ablation, default, no_weather, o2o, cal)
     Path(a.out_json).write_text(json.dumps({"best_params": {k: getattr(best, k) for k in GRID}, "test": test,
-                                            "ablation_no_sound_delay": ablation, "ablation_no_weather": no_weather, "variant_one_to_one": o2o, "defaults": default,
+                                            "ablation_no_sound_delay": ablation, "ablation_no_weather": no_weather, "variant_one_to_one": o2o,
+                                            "calibration": {k: v for k, v in cal.items() if k != "curve"}, "defaults": default,
                                             "dev_grid_top10": table[:10]}, indent=2))
     print(f"track F1 {test['track_matching']['f1']}  unknown F1 {test['unknown_flag']['f1']}  "
           f"noise FAR {test['false_alarm_rate_noise']}  | ablation track F1 {ablation['track_matching']['f1']}")

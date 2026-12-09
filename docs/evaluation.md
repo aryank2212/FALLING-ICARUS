@@ -32,8 +32,8 @@ Selected thresholds: `null_prior=0.25`, `unknown_threshold=0.6`,
 | Spoofed ADS-B track flagged by GNSS monitor | 10/10 |
 | Nodes self-calibrated / mean abs clock error | 5 / 1.346 s |
 | Multi-station chains | 268 |
-| Fusion latency, mean per event | 11.53 ms |
-| Event to finished report (scripted brain) | 5.0 ms mean, 7.7 ms max |
+| Fusion latency, mean per event | 11.5 ms |
+| Event to finished report (scripted brain) | 4.9 ms mean, 6.5 ms max |
 
 Outcome counts (truth -> decision): `{"adsb->matched": 810, "adsb->noise": 45, "adsb->unknown": 15, "noise->matched": 23, "noise->noise": 340, "noise->unknown": 37, "unknown->matched": 33, "unknown->noise": 3, "unknown->unknown": 67}`
 
@@ -101,6 +101,51 @@ It removes many wrong-aircraft matches, but an event that loses its pass usually
 to explain it and becomes "unknown", which raises noise false alarms. The objective is a tie, and
 false alarms are what wear out an analyst, so the default stays greedy. Use one-to-one when the
 question is "which aircraft was that?" rather than "what should I look at?".
+
+## Posterior calibration (held-out test set)
+
+Is "p = 0.8" right 80% of the time? Temperature T divides every log-likelihood before the
+posterior is normalised. It is fit on dev seeds by minimising the negative log posterior of the true
+hypothesis: **T = 1.0** (dev NLL 0.506 at T = 1, 0.506 at the best T).
+T = 1 means the likelihood model is already calibrated on this generator and nothing is rescaled.
+
+| question | n | ECE | Brier |
+|---|---|---|---|
+| best candidate is the true aircraft | 973 | 0.035 | 0.106 |
+| p(unknown) vs. truly no ADS-B | 973 | 0.042 | 0.048 |
+
+### Reliability: best-candidate posterior
+
+| predicted | n | mean predicted | observed |
+|---|---|---|---|
+| 0.0-0.1 | 60 | 0.01 | 0.03 |
+| 0.1-0.2 | 10 | 0.15 | 0.20 |
+| 0.2-0.3 | 14 | 0.25 | 0.43 |
+| 0.3-0.4 | 24 | 0.36 | 0.25 |
+| 0.4-0.5 | 54 | 0.45 | 0.56 |
+| 0.5-0.6 | 76 | 0.55 | 0.64 |
+| 0.6-0.7 | 89 | 0.65 | 0.62 |
+| 0.7-0.8 | 88 | 0.75 | 0.80 |
+| 0.8-0.9 | 134 | 0.85 | 0.87 |
+| 0.9-1.0 | 424 | 0.97 | 0.98 |
+
+### Reliability: p(unknown)
+
+| predicted | n | mean predicted | observed |
+|---|---|---|---|
+| 0.0-0.1 | 696 | 0.03 | 0.02 |
+| 0.1-0.2 | 94 | 0.14 | 0.06 |
+| 0.2-0.3 | 48 | 0.25 | 0.10 |
+| 0.3-0.4 | 24 | 0.35 | 0.25 |
+| 0.4-0.5 | 16 | 0.44 | 0.19 |
+| 0.5-0.6 | 12 | 0.54 | 0.33 |
+| 0.6-0.7 | 8 | 0.64 | 0.38 |
+| 0.7-0.8 | 8 | 0.74 | 0.62 |
+| 0.8-0.9 | 9 | 0.84 | 0.78 |
+| 0.9-1.0 | 58 | 0.98 | 0.90 |
+
+Calibration on synthetic data says the likelihood terms match the generator, not the world. Re-fit T on
+labelled real recordings (`skywatch calibration --session DIR`) before trusting real-world posteriors.
 
 ## Untuned defaults (same test set)
 
