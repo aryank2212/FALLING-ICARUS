@@ -74,7 +74,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 26. ⬜ Per-case tool-result cache (L9)
 27. ✅ Signed reports (Ed25519) and evidence hash chain (L11)
 28. ✅ Standalone HTML report export
-29. ⬜ Prompt-injection red-team corpus run in CI (L11)
+29. ✅ Prompt-injection red-team corpus run in CI (L11)
 30. ⬜ Local scene-gate second opinion; disagreement means private (L12)
 31. ⬜ Ollama vision photo mode tested and documented
 

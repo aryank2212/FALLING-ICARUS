@@ -153,3 +153,18 @@ jobs:
       - name: Container log on failure
         if: failure()
         run: docker logs sw | tail -50
+
+  redteam:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -e .
+      - name: Prompt-injection red team (detector floors + end-to-end agent invariants)
+        env:
+          SKYWATCH_OFFLINE: "1"
+        run: skywatch redteam --e2e
