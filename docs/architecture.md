@@ -101,6 +101,15 @@ evaluation.md, "Ablation").
 | 7 | Federated learning | not built (threat model notes poisoning risk) |
 | 8 | Cross-modal verification | geometry check implemented and tested (`fusion/crossmodal.py`) |
 
+## Negative results worth keeping
+
+- **Joint multi-node likelihood (#9, `fusion/joint.py`).** Crediting a candidate track with corroboration from
+  other nodes (capped, positive-only log Bayes factors for the same pass) made matching worse at every weight on
+  the dev seeds (track F1 0.839 at w=0, 0.824 at 0.25, 0.783 at 0.5): a busy track heard confidently at one node
+  gains credit at every node, also for the wrong peak there. Dev tuning picks w=0, so it ships off; the code stays
+  for real multi-node data, where per-node timing noise may differ. A better joint model would score the relative
+  arrival times between nodes, not the presence of the track.
+
 ## Extension points
 
 New features plug in without editing shared files, so parallel work does not collide:

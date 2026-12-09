@@ -12,6 +12,7 @@ from .fusion.assignment import resolve
 from .fusion.calibration import NodeCalibration, estimate_offsets
 from .fusion.chaining import Chain, build_chains
 from .fusion.gnss import GnssReport, InterferenceCell, check_track, interference_map
+from .fusion.joint import joint_redecide
 from .fusion.matcher import Candidate, FusionParams, MatchResult, decide, score_event
 from .fusion.tdoa_fusion import TdoaFixOut, find_fixes
 from .models import AcousticEvent, Station, Track
@@ -63,6 +64,8 @@ def _match_all(events: list[AcousticEvent], stations: dict[str, Station], tracks
         out.append(decide(ev, cands, p))
         lat.append((time.perf_counter() - t) * 1000)
         scored[ev.event_id] = (ev, cands)
+    if p.joint_weight:
+        out = joint_redecide(scored, p, decide)
     if p.one_to_one:
         t = time.perf_counter()
         out = resolve(scored, out, p, decide)
@@ -74,7 +77,7 @@ def _match_all(events: list[AcousticEvent], stations: dict[str, Station], tracks
 
 def redecide(scored: dict[str, tuple[AcousticEvent, list[Candidate]]], p: FusionParams) -> list[MatchResult]:
     """Re-run only the decision stage with new thresholds/priors (no geometry)."""
-    out = [decide(ev, cands, p) for ev, cands in scored.values()]
+    out = joint_redecide(scored, p, decide) if p.joint_weight else [decide(ev, cands, p) for ev, cands in scored.values()]
     return resolve(scored, out, p, decide) if p.one_to_one else out
 
 

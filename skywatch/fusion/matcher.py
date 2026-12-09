@@ -48,6 +48,7 @@ class FusionParams:
     # temperature scaling of all log-likelihoods before normalising (eval/calibration.py, #13)
     temperature: float = 1.0
     one_to_one: bool = False
+    joint_weight: float = 0.0            # joint multi-node likelihood (fusion/joint.py, #9); 0 = per-node
     use_doppler: bool = False            # Doppler ratio term (fusion/doppler.py, #12); off by default, see evaluation.md            # off by default: see docs/evaluation.md for the trade-off
     # range at which each class is heard 50% of the time, and logistic scale
     audible_r50_m: dict[str, float] = field(default_factory=lambda: {

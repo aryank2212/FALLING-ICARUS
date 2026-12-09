@@ -42,7 +42,7 @@ from ..pipeline import FusionOutput, redecide, run_fusion
 from ..storage import Store
 
 STATIC = Path(__file__).parent / "static"
-DECISION_ONLY = {"null_prior", "unknown_threshold", "noise_threshold", "noise_override_posterior", "one_to_one", "temperature"}
+DECISION_ONLY = {"null_prior", "unknown_threshold", "noise_threshold", "noise_override_posterior", "one_to_one", "temperature", "joint_weight"}
 
 
 class State:

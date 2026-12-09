@@ -48,7 +48,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 ### Fusion
 7. ✅ Wind-aware sound speed from weather in the matcher (L4)
 8. ✅ Global one-to-one event↔track assignment per node (L5)
-9. ⬜ Joint multi-node likelihood for chained matches (L6)
+9. ✅ Joint multi-node likelihood for chained matches (L6) (built and measured; hurt on dev, ships off: see architecture.md)
 10. ✅ Bayesian persistent self-calibration (L7)
 11. ✅ Onset-timed events and TDOA fixes in fusion and on the map (L8)
 12. ✅ Doppler-shift cue for speed and class (L3)
