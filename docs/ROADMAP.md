@@ -101,7 +101,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 49. ⬜ Federated learning prototype with trimmed-mean aggregation
 50. ✅ GNSS interference time-series and export
 51. ⬜ Live-mode auto-investigation queue with budget (L9)
-52. ⬜ Face-blur recall: flipped-profile pass and person-region option (L12)
+52. ✅ Face-blur recall: flipped-profile pass and person-region option (L12)
 
 ### Extras (beyond the 52 plans)
 53. ✅ Honest brain naming: reports never claim a model that did not answer

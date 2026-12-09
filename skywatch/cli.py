@@ -231,7 +231,12 @@ def cmd_clean(a: argparse.Namespace) -> int:
         enhance(im, a.enhance).save(out, quality=92)
         print(f"enhanced ({a.enhance}) -> {out}  (metadata not carried over)")
         return 0
-    r = privacy_clean(im, list(md.fields), a.region, blur_faces=not a.no_faces)
+    from .imaging.clean import PeopleDetectorUnavailable
+    try:
+        r = privacy_clean(im, list(md.fields), a.region, blur_faces=not a.no_faces, people=a.people)
+    except PeopleDetectorUnavailable as e:
+        print(f"error: {e}")
+        return 2
     r.image.save(out, quality=92)
     print(f"privacy-cleaned -> {out}")
     print(f"  metadata removed: {', '.join(r.metadata_removed) or 'none present'}; GPS removed: {md.has_gps}")
@@ -386,6 +391,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out")
     p.add_argument("--region", action="append", type=_parse_region, help="extra area to blur: x0,y0,x1,y1 (0..1)")
     p.add_argument("--no-faces", action="store_true")
+    p.add_argument("--people", choices=["off", "heads", "full"], default="off",
+                   help="also blur detected people: head-and-shoulders or whole figure")
     p.add_argument("--enhance", choices=["text", "lowlight", "denoise"], help="enhance instead of privacy-clean")
     p.set_defaults(fn=cmd_clean)
 

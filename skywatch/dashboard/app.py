@@ -297,7 +297,12 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
             raise HTTPException(400, f"cannot read image: {type(e).__name__}") from e
         regions = [(r["x0"], r["y0"], r["x1"], r["y1"]) for r in (b.get("regions") or [])
                    if all(isinstance(r.get(k), (int, float)) and 0 <= r[k] <= 1 for k in ("x0", "y0", "x1", "y1"))]
-        r = privacy_clean(im, list(md.fields), regions, blur_faces=st.blur_faces_export)
+        people = str(b.get("people")) if b.get("people") in ("off", "heads", "full") else "off"
+        from ..imaging.clean import PeopleDetectorUnavailable
+        try:
+            r = privacy_clean(im, list(md.fields), regions, blur_faces=st.blur_faces_export, people=people)
+        except PeopleDetectorUnavailable as e:
+            raise HTTPException(400, str(e)) from e
         buf = io.BytesIO()
         kept = save_export(r, buf, md.raw_gps_ifd, keep_gps=not st.strip_gps_export)
         return {"image_b64": base64.b64encode(buf.getvalue()).decode(), "faces_blurred": r.faces_blurred,
