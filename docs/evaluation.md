@@ -87,6 +87,23 @@ The acoustic "classifier" in simulation is a confusion model whose accuracy fall
 | 1.0 | 0.6 | 0.55 | 0.5418 | 0.8324 | 0.5672 | 0.09 |
 | 0.5 | 0.5 | 0.55 | 0.5414 | 0.8335 | 0.5649 | 0.09 |
 
+## Regression gate (CI)
+
+`python -m skywatch.eval.benchmark --quick` re-runs the 10 held-out test seeds with the shipped
+thresholds (`best_params` in eval_results.json). It does no tuning and runs no agent, so its numbers are
+deterministic and equal the held-out results above (latency aside). The `benchmark-gate` CI job compares
+them with the committed baseline, `skywatch/eval/baseline.json`, and fails when a gated metric gets worse:
+
+| gated metric | the gate fails if it |
+|---|---|
+| Track matching F1 | drops by more than 0.01 |
+| Unknown flag F1 | drops by more than 0.015 |
+| Noise false-alarm rate | rises by more than 0.01 |
+| Fused class accuracy | drops by more than 0.01 |
+
+To change the baseline on purpose, run `python -m skywatch.eval.benchmark --quick --write-baseline` and
+justify the new numbers in the PR description. CI flags every PR that changes the file.
+
 ## Real-data protocol (what to run next)
 
 1. Record ADS-B around your station: `skywatch record-adsb --lat .. --lon .. --minutes 60 --out data/runtime/adsb.jsonl`

@@ -17,6 +17,10 @@ Optional extras: `.[audio]` (PANNs), `.[vision]` (RF-DETR, Grounding DINO), `.[p
 - One focused change per PR, linked to its plan in [docs/ROADMAP.md](docs/ROADMAP.md) where one exists.
 - Add tests. For anything that touches detection or matching, report numbers (`skywatch eval`), including
   the ones that got worse.
+- The `benchmark-gate` CI job runs `python -m skywatch.eval.benchmark --quick` (about 25 s, deterministic)
+  and fails if a key metric regresses past its tolerance in `skywatch/eval/baseline.json`. If your change
+  moves the numbers on purpose, rewrite the baseline with `--quick --write-baseline` and justify the new
+  numbers in the PR description. Never update the baseline just to make CI pass.
 - Network code goes through `skywatch.osint.fetch.SafeFetcher` (or an allowlisted host in
   `skywatch.agent.tools.base`). Tests must not depend on the internet: use `httpx.MockTransport`.
 - Never commit secrets. Keys live in environment variables or a git-ignored `.env`. CI scans the full

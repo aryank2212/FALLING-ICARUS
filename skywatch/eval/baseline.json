@@ -1,0 +1,70 @@
+{
+  "about": "Benchmark regression gate baseline. Written by `python -m skywatch.eval.benchmark --quick --write-baseline`. A PR that changes this file must justify the new numbers in its description.",
+  "seeds": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110
+  ],
+  "params": {
+    "null_prior": 0.25,
+    "unknown_threshold": 0.6,
+    "noise_threshold": 0.55
+  },
+  "gates": {
+    "track_f1": {
+      "better": "higher",
+      "tolerance": 0.01
+    },
+    "unknown_f1": {
+      "better": "higher",
+      "tolerance": 0.015
+    },
+    "noise_false_alarm_rate": {
+      "better": "lower",
+      "tolerance": 0.01
+    },
+    "fused_class_accuracy": {
+      "better": "higher",
+      "tolerance": 0.01
+    }
+  },
+  "metrics": {
+    "n_events": 1373,
+    "track_f1": 0.8168,
+    "track_precision": 0.8187,
+    "track_recall": 0.8149,
+    "wrong_track_matches": 101,
+    "unknown_f1": 0.6036,
+    "unknown_precision": 0.563,
+    "unknown_recall": 0.6505,
+    "hidden_matched_to_adsb": 33,
+    "hidden_objects_flagged": "55/70",
+    "noise_false_alarm_rate": 0.0925,
+    "adsb_flagged_unknown_rate": 0.0172,
+    "acoustic_class_accuracy": 0.7523,
+    "fused_class_accuracy": 0.8705,
+    "calibration_nodes": 5,
+    "calibration_mean_abs_error_s": 1.354,
+    "multi_station_chains": 268,
+    "incidents": 99,
+    "gnss_spoof_detected": "10/10",
+    "counts": {
+      "adsb->matched": 810,
+      "adsb->noise": 45,
+      "adsb->unknown": 15,
+      "noise->matched": 23,
+      "noise->noise": 340,
+      "noise->unknown": 37,
+      "unknown->matched": 33,
+      "unknown->noise": 3,
+      "unknown->unknown": 67
+    }
+  }
+}
