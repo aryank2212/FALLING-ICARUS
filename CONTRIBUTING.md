@@ -6,6 +6,7 @@
 uv venv && uv pip install -e ".[dev]"
 .venv/bin/pytest -q          # must pass
 .venv/bin/ruff check .       # must be clean
+.venv/bin/mypy               # must be clean (whole package; settings in pyproject.toml)
 skywatch demo                # end-to-end, no hardware or keys
 ```
 

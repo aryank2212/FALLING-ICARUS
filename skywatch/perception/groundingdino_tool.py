@@ -17,8 +17,8 @@ MODEL_ID = "IDEA-Research/grounding-dino-tiny"
 @lru_cache(maxsize=1)
 def _model():
     try:
-        import torch  # type: ignore
-        from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor  # type: ignore
+        import torch
+        from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
     except ImportError as e:
         raise RuntimeError("transformers/torch not installed: pip install 'skywatch[vision]'") from e
     proc = AutoProcessor.from_pretrained(MODEL_ID)
@@ -36,5 +36,8 @@ def query(image: Any, phrases: list[str], box_threshold: float = 0.35, text_thre
     res = proc.post_process_grounded_object_detection(outputs, inputs.input_ids, threshold=box_threshold,
                                                       text_threshold=text_threshold, target_sizes=[(h, w)])[0]
     labels = res.get("text_labels", res.get("labels"))
-    return [Detection(str(lbl), str(lbl), round(float(s), 3), tuple(float(v) for v in b), "grounding-dino-tiny")
-            for b, s, lbl in zip(res["boxes"], res["scores"], labels)]
+    out = []
+    for b, s, lbl in zip(res["boxes"], res["scores"], labels):
+        x0, y0, x1, y1 = (float(v) for v in b)
+        out.append(Detection(str(lbl), str(lbl), round(float(s), 3), (x0, y0, x1, y1), "grounding-dino-tiny"))
+    return out

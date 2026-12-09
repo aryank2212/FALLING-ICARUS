@@ -287,7 +287,8 @@ class ScriptedBrain(Brain):
         wx = (res.get("weather") or [{}])[0]
         osm = (res.get("osm_nearby") or [{}])[0]
         cov = (res.get("neighbour_coverage") or [{}])[0]
-        gn = (res.get("gnss_plausibility") or [None])[0]
+        gnss = res.get("gnss_plausibility")
+        gn = gnss[0] if gnss else None
         health = res.get("node_health", [])
         cls = i["acoustic_class"]
         claims, hyps, timeline, openq = [], [], [], []

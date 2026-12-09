@@ -204,14 +204,16 @@ def decide(ev: AcousticEvent, cands: list[Candidate], p: FusionParams) -> MatchR
         status, conf = "matched", best.posterior
 
     acoustic_cls = max(AIRCRAFT_CLASSES, key=lambda c: ev.class_probs.get(c, 0.0)) if pa >= 0.5 else ev.top_class
-    fused = (best.expected_class or acoustic_cls) if status == "matched" else acoustic_cls
-    if status == "matched" and best.expected_class and best.expected_class != acoustic_cls:
-        notes.append(f"acoustic class '{acoustic_cls}' disagrees with ADS-B category class '{best.expected_class}'")
+    # "matched" is only ever chosen when a best candidate exists; make that explicit for the type checker
+    matched = best if status == "matched" else None
+    fused = (matched.expected_class or acoustic_cls) if matched is not None else acoustic_cls
+    if matched is not None and matched.expected_class and matched.expected_class != acoustic_cls:
+        notes.append(f"acoustic class '{acoustic_cls}' disagrees with ADS-B category class '{matched.expected_class}'")
     return MatchResult(
         event_id=ev.event_id, node_id=ev.node_id, status=status, confidence=round(conf, 4),
         p_unknown=round(p_unknown, 4), p_aircraft=round(pa, 4), acoustic_class=acoustic_cls,
-        fused_class=fused, icao24=best.icao24 if status == "matched" else None,
-        callsign=best.callsign if status == "matched" else None, candidates=cands[:5],
+        fused_class=fused, icao24=matched.icao24 if matched is not None else None,
+        callsign=matched.callsign if matched is not None else None, candidates=cands[:5],
         null_log_likelihood=round(null_ll, 3), notes=notes)
 
 

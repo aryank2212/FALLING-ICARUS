@@ -39,7 +39,7 @@ class FetchBlocked(ValueError):
 
 def system_resolver(host: str) -> list[str]:
     infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
-    return sorted({i[4][0] for i in infos})
+    return sorted({str(i[4][0]) for i in infos})
 
 
 def _connect_order(ips: list[str]) -> list[str]:
@@ -155,7 +155,9 @@ class SafeFetcher:
             if accept:
                 headers["Accept"] = accept
             ext = {"sni_hostname": host} if scheme == "https" else {}
-            resp, ip, err = None, None, None
+            resp: httpx.Response | None = None
+            ip: str | None = None
+            err: httpx.HTTPError | None = None
             for ip in _connect_order(ips):  # fall back across vetted addresses on connection failure only
                 self.client.cookies.clear()  # never carry cookies between hops or requests
                 req = self.client.build_request("GET", _pinned_url(current, ip), headers=headers, extensions=ext)

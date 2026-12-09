@@ -184,7 +184,12 @@ def cmd_eval_real(a: argparse.Namespace) -> int:
     if not labelled:
         print("no labelled events (add 'truth' to events.jsonl)")
         return 1
-    print(json.dumps(evaluate(labelled, [out.result_for(e.event_id) for e in labelled]).to_dict(), indent=2))
+    by_id = {r.event_id: r for r in out.results}
+    results = [by_id[e.event_id] for e in labelled if e.event_id in by_id]
+    if len(results) < len(labelled):
+        print(f"warning: {len(labelled) - len(results)} labelled events have no fusion result "
+              "(is their node in stations.json?); they are not scored", file=sys.stderr)
+    print(json.dumps(evaluate(labelled, results).to_dict(), indent=2))
     return 0
 
 

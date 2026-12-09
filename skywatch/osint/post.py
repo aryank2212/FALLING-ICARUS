@@ -16,6 +16,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
@@ -185,10 +186,11 @@ def consistency(rep: PostReport) -> list[Finding]:
     if claimed and published and abs((published - claimed).total_seconds()) > 2 * 86400:
         out.append(Finding("claim_vs_published", "medium",
                            f"claimed time {claimed.date()} differs from the page's published time {published.date()}", ["page"]))
-    if first_seen and (claimed or published) and first_seen < (claimed or published) - dt.timedelta(days=1):
+    stated = claimed or published
+    if first_seen and stated and first_seen < stated - dt.timedelta(days=1):
         out.append(Finding("archived_before_claim", "high",
                            f"the URL was archived on {first_seen.date()}, before the claimed/published time "
-                           f"{(claimed or published).date()}: the content may be older than claimed", ["archive"]))
+                           f"{stated.date()}: the content may be older than claimed", ["archive"]))
     for m in rep.media:
         exif_t = _parse_time(m.get("exif_datetime_original"))
         ref = claimed or published
@@ -215,7 +217,7 @@ def consistency(rep: PostReport) -> list[Finding]:
     return out
 
 
-def verify_post(url: str, media_files: list[str | Path] | None = None, claimed_time: str | None = None,
+def verify_post(url: str, media_files: Sequence[str | Path] | None = None, claimed_time: str | None = None,
                 claimed_place: str | None = None, f: SafeFetcher | None = None, out_dir: str | Path | None = None,
                 with_archive: bool = True) -> PostReport:
     f = f or SafeFetcher()

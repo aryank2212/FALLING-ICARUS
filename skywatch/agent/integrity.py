@@ -114,7 +114,7 @@ def verify_report(report: dict[str, Any], trusted_public_keys: list[str] | None 
             res["signature_valid"] = False
         else:
             res["key_id"] = key_id(pub)
-            res["trusted"] = bool(trusted_public_keys) and sig["public_key"] in trusted_public_keys
+            res["trusted"] = bool(trusted_public_keys and sig["public_key"] in trusted_public_keys)
     # Unsigned is never "valid": whoever rewrites a report can also recompute its chain.
     res["valid"] = chain["valid"] and res["signature_valid"]
     if not sig:

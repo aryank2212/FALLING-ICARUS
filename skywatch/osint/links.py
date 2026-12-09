@@ -207,11 +207,12 @@ def analyze(url: str, fetch: bool = True, fetcher: SafeFetcher | None = None, ma
     if fetch and info and not any(i.id in ("dangerous_scheme", "userinfo") for i in ind):
         f = fetcher or SafeFetcher(max_bytes=500_000)
         target = url if "://" in url else "https://" + url
+        final_url = target  # always replaced by the first fetch (or the fetch raises)
         try:
             for _ in range(max_meta_hops + 1):
                 r = f.get(target, accept="text/html,application/xhtml+xml;q=0.9,*/*;q=0.5")
                 rep.chain += [{"url": h.url, "status": h.status, "ip": h.ip, "error": h.error} for h in r.chain]
-                rep.final_url = r.final_url
+                final_url = rep.final_url = r.final_url
                 p = _PageParser()
                 if "html" in r.content_type.lower() and r.body:
                     p.feed(r.text(500_000))
@@ -223,15 +224,15 @@ def analyze(url: str, fetch: bool = True, fetcher: SafeFetcher | None = None, ma
             rep.page = {"status": r.status, "content_type": r.content_type.split(";")[0], "title": p.title[:160],
                         "server": r.headers.get("server"), "js_redirect_detected": p.js_redirect,
                         "password_forms": [fm for fm in p.forms if fm["password"]][:5]}
-            fh = (urlsplit(rep.final_url).hostname or "").lower()
+            fh = (urlsplit(final_url).hostname or "").lower()
             rep.final_registered_domain = registered_domain(fh) if fh else None
             if rep.final_registered_domain and rep.final_registered_domain != rep.registered_domain:
-                sev = "info" if rep.shortener else "medium"
-                rep.indicators.append(Indicator("cross_domain_redirect", sev, f"lands on {rep.final_registered_domain}"))
-                _, final_ind = static_indicators(rep.final_url)
+                redirect_sev = "info" if rep.shortener else "medium"
+                rep.indicators.append(Indicator("cross_domain_redirect", redirect_sev, f"lands on {rep.final_registered_domain}"))
+                _, final_ind = static_indicators(final_url)
                 rep.indicators += [Indicator(i.id, i.severity, "final URL: " + i.detail) for i in final_ind if i.id != "shortener"]
             for fm in rep.page["password_forms"]:
-                act_host = urlsplit(urljoin(rep.final_url, fm["action"] or rep.final_url)).hostname or ""
+                act_host = urlsplit(urljoin(final_url, fm["action"] or final_url)).hostname or ""
                 if act_host and registered_domain(act_host) != rep.final_registered_domain:
                     rep.indicators.append(Indicator("password_form_offsite", "high", f"password form submits to {act_host}"))
                 elif rep.final_registered_domain:

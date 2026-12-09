@@ -27,7 +27,7 @@ import os
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NoReturn
 
 from ..geo import haversine_m
 from ..models import ALL_CLASSES, AcousticEvent, Station
@@ -68,7 +68,7 @@ class NodeGateway:
     counter: int = 0
     log: list[dict[str, Any]] = field(default_factory=list)
 
-    def _reject(self, node: str, why: str) -> None:
+    def _reject(self, node: str, why: str) -> NoReturn:
         self.log.append({"t": time.time(), "node_id": node, "accepted": False, "reason": why})
         raise NodeRejected(why)
 

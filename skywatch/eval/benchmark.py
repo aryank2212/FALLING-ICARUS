@@ -46,7 +46,7 @@ def tune(seeds: list[int]) -> tuple[FusionParams, list[dict[str, Any]]]:
     outs = [run_fusion(sc.stations, sc.tracks, sc.events, base) for sc in scenarios]
     table = []
     for combo in itertools.product(*GRID.values()):
-        p = FusionParams(**dict(zip(GRID.keys(), combo)))
+        p = FusionParams.from_dict(dict(zip(GRID.keys(), combo)))
         evals = [evaluate(sc.events, redecide(o.scored, p)) for sc, o in zip(scenarios, outs)]
         m = merge(evals)
         table.append({"params": dict(zip(GRID.keys(), combo)), "objective": round(objective(m), 4),
