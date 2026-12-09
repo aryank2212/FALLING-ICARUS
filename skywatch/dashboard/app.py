@@ -67,6 +67,7 @@ class State:
         self.signing_key = load_or_create_key(data_dir / "keys" / "report_signing.pem")
         self.public_key_b64 = public_b64(self.signing_key.public_key())
         self.lock = threading.RLock()
+        self.vision: dict[str, Any] = {}   # event_id -> keyframe result (perception/vision_link.py)
         self.gateway = NodeGateway(stations={s.node_id: s for s in world.stations})
         self.weather = (getattr(world, "context", None) or {}).get("weather")
         self.params = params.with_weather(self.weather)   # live node events are scored with it too
@@ -486,6 +487,17 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
             st_cal = next(s for s in state.out.stations if s.node_id == st.node_id)
             cands = score_event(ev, st_cal, state.world.tracks, state.params)
             r = decide(ev, cands, state.params)
+            if ev.image_crop_b64:   # keyframe: gated detection and cross-modal check (perception/vision_link.py)
+                from ..perception.vision_link import load_cameras, process_keyframe
+                v = process_keyframe(ev, st_cal, state.world.events, state.world.tracks,
+                                     load_cameras(state.data_dir / "cameras.json"), r.icao24, state.params.c,
+                                     detector=getattr(app.state, "vision_detector", None))
+                if v:
+                    state.vision[ev.event_id] = v
+                    cm = v.get("crossmodal")
+                    if isinstance(cm, dict) and not cm.get("consistent"):
+                        r.notes.append("camera disagrees with the matched aircraft: " + "; ".join(cm.get("reasons", [])))
+                ev.image_crop_b64 = None   # keyframes are not kept in memory or written to the database
             state.out.scored[ev.event_id] = (ev, cands)  # so decision-only replays keep live events
             state.out.results.append(r)
             state.refresh_derived()

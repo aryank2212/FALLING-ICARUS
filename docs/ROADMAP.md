@@ -66,8 +66,8 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 
 ### Perception
 22. ✅ PANNs evaluation harness and class-map tuning (L3)
-23. ⬜ Keyframe ingestion from nodes and RF-DETR gating end to end
-24. ⬜ Cross-modal check wired into fusion with a camera calibration file
+23. ✅ Keyframe ingestion from nodes and RF-DETR gating end to end
+24. ✅ Cross-modal check wired into fusion with a camera calibration file
 
 ### Agent
 25. ⬜ Budgets: max tool calls, wall-clock timeout, parallel tool execution (L9)
