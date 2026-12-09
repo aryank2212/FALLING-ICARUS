@@ -180,7 +180,7 @@ skywatch/
   sim/          synthetic.py
   eval/         metrics.py · benchmark.py
 docs/           architecture.md · threat_model.md · limitations.md · evaluation.md
-tests/          42 tests: physics, matching, agent safety, node protocol, API
+tests/          unit, adversarial, API and browser smoke tests (`pytest -q`, `tests/ui/smoke.mjs`)
 ```
 
 ## Status and roadmap
