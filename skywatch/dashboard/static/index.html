@@ -28,8 +28,8 @@
   main { display: grid; grid-template-columns: 1fr 440px; height: calc(100% - 48px - 64px); }
   #map { height: 100%; background: #0a0e13; }
   aside { border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
-  nav { display: flex; border-bottom: 1px solid var(--line); }
-  nav button { flex: 1; background: none; border: 0; color: var(--dim); padding: 11px 0; font: inherit; cursor: pointer;
+  nav { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+  nav button { flex: 1 0 auto; background: none; border: 0; color: var(--dim); padding: 9px 10px; font: inherit; cursor: pointer; white-space: nowrap;
     border-bottom: 2px solid transparent; }
   nav button.on { color: var(--text); border-bottom-color: var(--accent); }
   nav button:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -40,10 +40,11 @@
   footer input[type=range] { flex: 1; accent-color: var(--accent); }
   .clock { font: 13px var(--mono); min-width: 190px; }
   .dark-tiles { filter: invert(1) hue-rotate(180deg) brightness(.78) contrast(.92) saturate(.35); }
-  select, button.btn, input[type=number], input.text, textarea { background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+  a.btn { display: inline-block; text-decoration: none; }
+  select, button.btn, a.btn, input[type=number], input.text, textarea { background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
     border-radius: 4px; padding: 6px 10px; font: inherit; }
   button.btn { cursor: pointer; }
-  button.btn:hover { border-color: var(--accent); }
+  button.btn:hover, a.btn:hover { border-color: var(--accent); }
   button.btn.primary { background: #233455; border-color: #3a5487; }
   button.btn.ok { border-color: #2d6b63; } button.btn.bad { border-color: #7a3434; }
   .card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
