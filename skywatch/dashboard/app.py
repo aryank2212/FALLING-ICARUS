@@ -70,7 +70,14 @@ class State:
         self.gateway = NodeGateway(stations={s.node_id: s for s in world.stations})
         self.weather = (getattr(world, "context", None) or {}).get("weather")
         self.params = params.with_weather(self.weather)   # live node events are scored with it too
-        self.out: FusionOutput = run_fusion(world.stations, world.tracks, world.events, params, weather=self.weather)
+        # persistent clock beliefs for real nodes; never for synthetic replays (node ids repeat across scenarios)
+        from ..fusion.clock_prior import ClockPriors
+        self.clock_priors = ClockPriors(data_dir / "calibration.json" if self.live else None)
+        self.out: FusionOutput = run_fusion(world.stations, world.tracks, world.events, params, weather=self.weather,
+                                            initial_offsets=self.clock_priors.initial_offsets())
+        if self.live and self.out.clock_evidence:
+            self.clock_priors.observe(self.out.clock_evidence)
+            self.clock_priors.save()
         self.status: dict[str, str] = {}  # incident anchor event id -> confirmed | rejected
         for e in self.feedback.entries():
             if e.get("verdict") in ("confirm", "reject"):

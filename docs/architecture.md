@@ -96,7 +96,7 @@ evaluation.md, "Ablation").
 | 2 | GNSS spoofing/jamming monitor | **shipped**: kinematic plausibility, integrity map, agent tool, dashboard tab, benchmarked |
 | 3 | Non-cooperative object awareness | core of the triage flow (unknown = aircraft-like, no ADS-B) |
 | 4 | Digital twin / synthetic data | feature-level generator with ground truth. PX4/Gazebo and audio mixing not built |
-| 5 | Self-calibration | implemented with a significance test |
+| 5 | Self-calibration | per-session significance test, plus a persistent per-node Bayesian clock belief for live nodes (`fusion/clock_prior.py`): over 14 synthetic 30-min sessions mean clock error 2.09 s per-session vs 1.37 s with priors (`skywatch clock-study`) |
 | 6 | Explainable reports | timeline, evidence table, hypotheses ruled out, open questions, source log |
 | 7 | Federated learning | not built (threat model notes poisoning risk) |
 | 8 | Cross-modal verification | geometry check implemented and tested (`fusion/crossmodal.py`) |

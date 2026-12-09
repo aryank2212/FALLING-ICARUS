@@ -27,6 +27,8 @@ class FusionOutput:
     gnss: list[GnssReport]
     interference: list[InterferenceCell]
     latency_ms: dict[str, float] = field(default_factory=dict)
+    # raw per-node clock evidence (total offset, std error) even when too weak to apply; feeds clock_prior
+    clock_evidence: dict[str, NodeCalibration] = field(default_factory=dict)
     scored: dict[str, tuple[AcousticEvent, list[Candidate]]] = field(default_factory=dict, repr=False)
 
     def result_for(self, event_id: str) -> MatchResult | None:
@@ -75,13 +77,17 @@ def redecide(scored: dict[str, tuple[AcousticEvent, list[Candidate]]], p: Fusion
 
 def run_fusion(stations: list[Station], tracks: list[Track], events: list[AcousticEvent],
                params: FusionParams | None = None, calibrate: bool = True,
-               calibration_rounds: int = 2, weather: dict[str, Any] | None = None) -> FusionOutput:
+               calibration_rounds: int = 2, weather: dict[str, Any] | None = None,
+               initial_offsets: dict[str, float] | None = None) -> FusionOutput:
     """``weather`` (temp_c, wind_speed_mps, wind_from_deg) makes the sound-speed model use the
     observed temperature and wind along each source->node path (FusionParams.with_weather)."""
     p = (params or FusionParams()).with_weather(weather)
     stations = copy.deepcopy(stations)
     st_map = {s.node_id: s for s in stations}
     calib: dict[str, NodeCalibration] = {}
+    for node, off in (initial_offsets or {}).items():   # persistent clock priors (fusion/clock_prior.py)
+        if node in st_map:
+            st_map[node].clock_offset_s = off
 
     results, lat, scored = _match_all(events, st_map, tracks, p)
     if calibrate:
@@ -94,6 +100,9 @@ def run_fusion(stations: list[Station], tracks: list[Track], events: list[Acoust
                 calib[node] = NodeCalibration(node, c.n_passes, st_map[node].clock_offset_s, c.std_error_s, c.residual_spread_s)
             results, lat, scored = _match_all(events, st_map, tracks, p)
 
+    evidence = {n: NodeCalibration(n, c.n_passes, round(st_map[n].clock_offset_s + c.clock_offset_s, 3), c.std_error_s,
+                                   c.residual_spread_s)
+                for n, c in estimate_offsets(results, min_passes=2, significance=0.0).items()}
     ev_map = {e.event_id: e for e in events}
     tr_map = {t.icao24: t for t in tracks}
     window = (min(e.t_obs for e in events), max(e.t_obs for e in events)) if events else None
@@ -104,4 +113,5 @@ def run_fusion(stations: list[Station], tracks: list[Track], events: list[Acoust
     lat_sorted = sorted(lat) or [0.0]
     latency = {"per_event_mean": round(sum(lat_sorted) / len(lat_sorted), 3),
                "per_event_p95": round(lat_sorted[int(0.95 * (len(lat_sorted) - 1))], 3)}
-    return FusionOutput(p, stations, results, chains, incidents, calib, gnss, interference, latency, scored)
+    return FusionOutput(p, stations, results, chains, incidents, calib, gnss, interference, latency_ms=latency,
+                        scored=scored, clock_evidence=evidence)
