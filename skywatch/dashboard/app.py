@@ -56,6 +56,8 @@ class State:
         self.store = Store(data_dir / "cases.sqlite")
         self.store.import_legacy(data_dir)
         self.live = getattr(world, "name", None) == "live"
+        from ..alerts import AlertConfig, Alerter
+        self.alerter = Alerter(AlertConfig.from_env(), data_dir / "alerts.jsonl")
         if self.live:  # a restart must not lose what the phones heard
             known = {s.node_id for s in world.stations}
             world.stations.extend(s for s in self.store.stations() if s.node_id not in known)
@@ -84,6 +86,7 @@ class State:
         for inc in o.incidents:
             inc.status = self.status.get(inc.event_ids[0], "open")
         self.store.upsert_incidents(o.incidents)
+        self.alerter.consider(o.incidents, self.live)
 
     def report_path(self, anchor: str, ext: str = "json") -> Path:  # ext: json | md | verdict.json
         safe = "".join(c for c in anchor if c.isalnum() or c in "-_")

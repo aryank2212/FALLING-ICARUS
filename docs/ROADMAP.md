@@ -96,7 +96,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 44. ✅ Analyst audit log (L13)
 45. ✅ SQLite persistence for incidents, reports and feedback with migrations (L13)
 46. ✅ Docker image and compose file (L15)
-47. ⬜ Alert webhooks (ntfy/Slack) for high-priority incidents, for human review (L15)
+47. ✅ Alert webhooks (ntfy/Slack) for high-priority incidents, for human review (L15)
 48. ⬜ ESP32 I2S firmware and flashing guide (L15)
 49. ⬜ Federated learning prototype with trimmed-mean aggregation
 50. ✅ GNSS interference time-series and export
