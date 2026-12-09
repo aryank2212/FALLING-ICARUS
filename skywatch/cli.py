@@ -114,7 +114,7 @@ def cmd_demo(a: argparse.Namespace) -> int:
     sc = generate(seed=a.seed)
     p = _params(a.params)
     t = time.time()
-    out = run_fusion(sc.stations, sc.tracks, sc.events, p)
+    out = run_fusion(sc.stations, sc.tracks, sc.events, p, weather=sc.context.get("weather"))
     n = {s: sum(r.status == s for r in out.results) for s in ("matched", "unknown", "noise")}
     print(f"fusion: {len(sc.events)} events in {time.time() - t:.1f}s -> {n}; {len(out.incidents)} incidents; "
           f"{sum(len(c.stations) > 1 for c in out.chains)} multi-node chains")
@@ -139,7 +139,7 @@ def cmd_investigate(a: argparse.Namespace) -> int:
     from .agent.investigator import investigate_incident
     from .pipeline import run_fusion
     w = _world(a)
-    out = run_fusion(w.stations, w.tracks, w.events, _params(a.params))
+    out = run_fusion(w.stations, w.tracks, w.events, _params(a.params), weather=(getattr(w, "context", None) or {}).get("weather"))
     if not out.incidents:
         print("no incidents")
         return 0
@@ -179,7 +179,7 @@ def cmd_eval_real(a: argparse.Namespace) -> int:
     from .ingest.replay import load_session
     from .pipeline import run_fusion
     w = load_session(a.session)
-    out = run_fusion(w.stations, w.tracks, w.events, _params(a.params))
+    out = run_fusion(w.stations, w.tracks, w.events, _params(a.params), weather=(getattr(w, "context", None) or {}).get("weather"))
     labelled = [e for e in w.events if e.truth]
     if not labelled:
         print("no labelled events (add 'truth' to events.jsonl)")

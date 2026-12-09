@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..fusion.sound_delay import effective_c
 from ..geo import bearing_deg, destination, haversine_m
 from ..models import ALL_CLASSES, AcousticEvent, Station, Track, TrackPoint
 
@@ -116,13 +117,17 @@ def generate(seed: int = 7, n_adsb: int = 45, n_drones: int = 6, n_dark_heli: in
              n_noise: int = 40, duration_s: float = 3600.0, lat0: float = 52.05, lon0: float = 5.15,
              t0: float = 1_765_000_000.0) -> Scenario:
     rng = random.Random(seed)
+    # weather comes from its own RNG stream so it does not reshuffle the rest of the scenario
+    wrng = random.Random(seed * 7919 + 1)
+    TRUE_WEATHER = {"temp_c": round(wrng.uniform(2.0, 24.0), 1), "wind_speed_mps": round(wrng.uniform(1.0, 12.0), 1),
+                    "wind_from_deg": round(wrng.uniform(0, 360)), }
     stations = [
         Station("node-A", lat0, lon0, 5.0, has_bearing=True),
         Station("node-B", *destination(lat0, lon0, 90, 6000), 3.0),
         Station("node-C", *destination(lat0, lon0, 35, 5000), 8.0),
     ]
     true_offsets = {"node-A": 0.0, "node-B": round(rng.uniform(2.0, 4.0), 2), "node-C": round(rng.uniform(-2.0, -0.5), 2)}
-    c_true = 331.3 * math.sqrt(1 + 12.0 / 273.15)  # truth uses 12 C; matcher default assumes 15 C
+    c_true = 331.3 * math.sqrt(1 + TRUE_WEATHER["temp_c"] / 273.15)  # truth uses 12 C; matcher default assumes 15 C
 
     tracks: list[Track] = []
     registry: dict[str, dict[str, str]] = {}
@@ -179,7 +184,12 @@ def generate(seed: int = 7, n_adsb: int = 45, n_drones: int = 6, n_dark_heli: in
             z = max(min((r - TRUE_R50[cls]) / TRUE_SCALE[cls], 50), -50)
             if rng.random() > 1 / (1 + math.exp(z)):
                 continue
-            t_heard = t_cpa + r / c_true
+            # sound travels with the scenario's stated surface wind (truth; the matcher only
+            # knows about it when it is given the weather, see FusionParams.with_weather)
+            src = tr.position_at(t_cpa)
+            c_path = c_true if src is None else effective_c(TRUE_WEATHER["temp_c"], TRUE_WEATHER["wind_speed_mps"],
+                                                             TRUE_WEATHER["wind_from_deg"], bearing_deg(st.lat, st.lon, src[0], src[1]))
+            t_heard = t_cpa + r / c_path
             sig = 2.0 + 1.2 * r / 1000
             t_obs = t_heard + true_offsets[st.node_id] + rng.gauss(0, sig) + rng.gauss(0, 0.5)
             closeness = 1 / (1 + math.exp((r - 0.6 * TRUE_R50[cls]) / TRUE_SCALE[cls]))
@@ -194,7 +204,7 @@ def generate(seed: int = 7, n_adsb: int = 45, n_drones: int = 6, n_dark_heli: in
             snr = round(max(3.0, 35 - 20 * math.log10(max(r, 50) / 100)), 1)
             brg = None
             if st.has_bearing:
-                pos = tr.position_at(t_heard - r / c_true)
+                pos = tr.position_at(t_heard - r / c_path)
                 if pos:
                     brg = round((bearing_deg(st.lat, st.lon, pos[0], pos[1]) + rng.gauss(0, 8)) % 360, 1)
             events.append(AcousticEvent(new_id(st.node_id), st.node_id, round(t_obs, 2), probs, snr,
@@ -227,8 +237,7 @@ def generate(seed: int = 7, n_adsb: int = 45, n_drones: int = 6, n_dark_heli: in
     field_lat, field_lon = destination(lat0, lon0, 200, 4000)
     context = {
         "synthetic": True,
-        "weather": {"temp_c": 12.0, "wind_speed_mps": 4.0, "wind_from_deg": 250.0, "cloud_base_m": 1200,
-                    "source": "synthetic weather"},
+        "weather": {**TRUE_WEATHER, "cloud_base_m": 1200, "source": "synthetic weather"},
         "osm": [
             {"kind": "aerodrome", "name": "Synthetic Field (SYNTHETIC)", "lat": field_lat, "lon": field_lon},
             {"kind": "helipad", "name": "Synthetic Hospital Helipad (SYNTHETIC)", "lat": destination(lat0, lon0, 300, 2500)[0], "lon": destination(lat0, lon0, 300, 2500)[1]},

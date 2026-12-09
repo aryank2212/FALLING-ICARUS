@@ -39,7 +39,7 @@ from ..ingest.node_protocol import NodeGateway, NodeRejected
 from ..pipeline import FusionOutput, redecide, run_fusion
 
 STATIC = Path(__file__).parent / "static"
-DECISION_ONLY = {"null_prior", "unknown_threshold", "noise_threshold", "noise_override_posterior"}
+DECISION_ONLY = {"null_prior", "unknown_threshold", "noise_threshold", "noise_override_posterior", "one_to_one"}
 
 
 class State:
@@ -54,7 +54,9 @@ class State:
         self.public_key_b64 = public_b64(self.signing_key.public_key())
         self.lock = threading.RLock()
         self.gateway = NodeGateway(stations={s.node_id: s for s in world.stations})
-        self.out: FusionOutput = run_fusion(world.stations, world.tracks, world.events, params)
+        self.weather = (getattr(world, "context", None) or {}).get("weather")
+        self.params = params.with_weather(self.weather)   # live node events are scored with it too
+        self.out: FusionOutput = run_fusion(world.stations, world.tracks, world.events, params, weather=self.weather)
         self.status: dict[str, str] = {}  # incident anchor event id -> confirmed | rejected
         for e in self.feedback.entries():
             if e.get("verdict") in ("confirm", "reject"):
@@ -127,18 +129,23 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
         body = await req.json()
         allowed = {f.name for f in fields(FusionParams)}
         with state.lock:
-            cur = state.params.to_dict()
+            cur = state.out.params.to_dict()
             # only real changes count, so resending unchanged sliders keeps the instant path
             changes = {k: v for k, v in body.items() if k in allowed and not isinstance(cur.get(k), dict)
                        and v != cur.get(k)}
-            p = FusionParams.from_dict({**state.params.to_dict(), **changes})
+            p = FusionParams.from_dict({**state.out.params.to_dict(), **changes})
             t = time.perf_counter()
             if set(changes) <= DECISION_ONLY and state.out.scored:
+                p = p.with_weather(state.weather)
                 state.out.results = redecide(state.out.scored, p)
                 state.out.params = p
                 mode = "decision-only"
             else:
-                state.out = run_fusion(state.world.stations, state.world.tracks, state.world.events, p)
+                # an analyst's temperature/wind setting overrides the observed weather from here on
+                wx = {k: changes[k] for k in ("temp_c", "wind_speed_mps", "wind_from_deg") if k in changes}
+                if wx:
+                    state.weather = {**(state.weather or {}), **wx, "source": "analyst override"}
+                state.out = run_fusion(state.world.stations, state.world.tracks, state.world.events, p, weather=state.weather)
                 mode = "full"
             state.params = p
             state.refresh_derived()

@@ -22,18 +22,18 @@ Selected thresholds: `null_prior=0.25`, `unknown_threshold=0.6`,
 
 | metric | value |
 |---|---|
-| Track matching precision | **0.819** |
-| Track matching recall | **0.815** |
+| Track matching precision | **0.818** |
+| Track matching recall | **0.814** |
 | Unknown-event flag precision | **0.563** |
 | Unknown-event flag recall | **0.650** |
 | Hidden objects (drones / dark helicopters) with at least one flagged event | 55/70 (0.786) |
 | False-alarm rate on noise (bird/wind/road flagged unknown) | **0.092** |
 | ADS-B aircraft wrongly flagged unknown | 0.017 |
 | Spoofed ADS-B track flagged by GNSS monitor | 10/10 |
-| Nodes self-calibrated / mean abs clock error | 5 / 1.354 s |
+| Nodes self-calibrated / mean abs clock error | 5 / 1.346 s |
 | Multi-station chains | 268 |
-| Fusion latency, mean per event | 10.73 ms |
-| Event to finished report (scripted brain) | 4.2 ms mean, 5.7 ms max |
+| Fusion latency, mean per event | 11.53 ms |
+| Event to finished report (scripted brain) | 5.0 ms mean, 7.7 ms max |
 
 Outcome counts (truth -> decision): `{"adsb->matched": 810, "adsb->noise": 45, "adsb->unknown": 15, "noise->matched": 23, "noise->noise": 340, "noise->unknown": 37, "unknown->matched": 33, "unknown->noise": 3, "unknown->unknown": 67}`
 
@@ -52,40 +52,73 @@ Accuracy: **0.752** over 973 aircraft events.
 
 | class | precision | recall | F1 | support |
 |---|---|---|---|---|
-| jet | 0.932 | 0.870 | 0.900 | 506 |
+| jet | 0.932 | 0.868 | 0.899 | 506 |
 | prop | 0.812 | 0.909 | 0.858 | 209 |
-| helicopter | 0.917 | 0.850 | 0.882 | 207 |
+| helicopter | 0.912 | 0.850 | 0.880 | 207 |
 | drone | 0.976 | 0.804 | 0.882 | 51 |
 
-Accuracy: **0.871** over 973 aircraft events.
+Accuracy: **0.870** over 973 aircraft events.
 
-The acoustic "classifier" in simulation is a confusion model whose accuracy falls with range (it stands in for PANNs/AST, which have not yet been measured on real recordings here). Fusion raised class accuracy from 0.752 to 0.871: a matched ADS-B emitter category is better evidence than a distant, blurry sound. Drones never match (they carry no ADS-B), so their class always comes from acoustics alone.
+The acoustic "classifier" in simulation is a confusion model whose accuracy falls with range (it stands in for PANNs/AST, which have not yet been measured on real recordings here). Fusion raised class accuracy from 0.752 to 0.870: a matched ADS-B emitter category is better evidence than a distant, blurry sound. Drones never match (they carry no ADS-B), so their class always comes from acoustics alone.
 
 ## Ablation: sound-delay correction off (same test set)
 
 | metric | with correction | without |
 |---|---|---|
-| Track matching F1 | 0.817 | 0.668 |
+| Track matching F1 | 0.816 | 0.668 |
 | Unknown flag F1 | 0.604 | 0.487 |
 | ADS-B wrongly flagged unknown | 0.017 | 0.048 |
+
+## Ablation: weather-blind sound speed (same test set)
+
+Each synthetic seed has its own temperature (2 to 24 C) and surface wind (1 to 12 m/s), and the truth
+propagates sound with them. Weather-blind matching assumes 15 C in still air.
+
+| metric | with weather | weather-blind |
+|---|---|---|
+| Track matching F1 | 0.8157 | 0.8145 |
+| Unknown flag F1 | 0.6036 | 0.6036 |
+
+The gain is small because loudness-peak picking (seconds) dominates the timing error, not the
+sound-speed error (well under a second at 10 km). It grows with range and wind speed.
+
+## Variant: one pass, one event per node (same test set, same thresholds)
+
+`one_to_one=True` lets each aircraft pass explain at most one event per node (Hungarian assignment
+per conflict group, `fusion/assignment.py`). It is **off by default**; toggle it in the dashboard's
+Replay tab (instant) or with `FusionParams(one_to_one=True)`.
+
+| metric | default (greedy) | one-to-one |
+|---|---|---|
+| Track matching precision | 0.818 | 0.875 |
+| Track matching recall | 0.814 | 0.829 |
+| Track matching F1 | 0.816 | 0.851 |
+| Unknown flag F1 | 0.604 | 0.583 |
+| Noise false-alarm rate | 0.092 | 0.122 |
+| Objective | 0.5492 | 0.5493 |
+
+It removes many wrong-aircraft matches, but an event that loses its pass usually has nothing else
+to explain it and becomes "unknown", which raises noise false alarms. The objective is a tie, and
+false alarms are what wear out an analyst, so the default stays greedy. Use one-to-one when the
+question is "which aircraft was that?" rather than "what should I look at?".
 
 ## Untuned defaults (same test set)
 
 | metric | tuned | defaults |
 |---|---|---|
-| Track matching F1 | 0.817 | 0.825 |
-| Unknown flag F1 | 0.604 | 0.574 |
-| Noise false-alarm rate | 0.092 | 0.125 |
+| Track matching F1 | 0.816 | 0.822 |
+| Unknown flag F1 | 0.604 | 0.582 |
+| Noise false-alarm rate | 0.092 | 0.122 |
 
 ## Top 5 threshold settings on dev
 
 | null_prior | unknown_thr | noise_thr | objective | track F1 | unknown F1 | noise FAR |
 |---|---|---|---|---|---|---|
-| 0.25 | 0.6 | 0.55 | 0.5552 | 0.8405 | 0.5849 | 0.075 |
-| 0.5 | 0.7 | 0.55 | 0.5502 | 0.8389 | 0.5741 | 0.075 |
-| 0.1 | 0.4 | 0.55 | 0.5472 | 0.8425 | 0.5631 | 0.075 |
-| 1.0 | 0.6 | 0.55 | 0.5418 | 0.8324 | 0.5672 | 0.09 |
-| 0.5 | 0.5 | 0.55 | 0.5414 | 0.8335 | 0.5649 | 0.09 |
+| 0.25 | 0.6 | 0.55 | 0.5524 | 0.8392 | 0.5794 | 0.075 |
+| 0.5 | 0.7 | 0.55 | 0.5493 | 0.8366 | 0.5741 | 0.075 |
+| 0.1 | 0.4 | 0.55 | 0.5437 | 0.839 | 0.5577 | 0.075 |
+| 0.25 | 0.5 | 0.55 | 0.5413 | 0.8372 | 0.5536 | 0.075 |
+| 0.25 | 0.4 | 0.55 | 0.5401 | 0.8354 | 0.5574 | 0.085 |
 
 ## Regression gate (CI)
 

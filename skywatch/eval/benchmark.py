@@ -49,7 +49,7 @@ def objective(m: dict[str, Any]) -> float:
 def tune(seeds: list[int]) -> tuple[FusionParams, list[dict[str, Any]]]:
     scenarios = [generate(seed=s) for s in seeds]
     base = FusionParams()
-    outs = [run_fusion(sc.stations, sc.tracks, sc.events, base) for sc in scenarios]
+    outs = [run_fusion(sc.stations, sc.tracks, sc.events, base, weather=sc.context.get("weather")) for sc in scenarios]
     table = []
     for combo in itertools.product(*GRID.values()):
         p = FusionParams.from_dict(dict(zip(GRID.keys(), combo)))
@@ -62,11 +62,11 @@ def tune(seeds: list[int]) -> tuple[FusionParams, list[dict[str, Any]]]:
     return FusionParams(**table[0]["params"]), table
 
 
-def run_test(seeds: list[int], p: FusionParams, with_agent: bool = True) -> dict[str, Any]:
+def run_test(seeds: list[int], p: FusionParams, with_agent: bool = True, use_weather: bool = True) -> dict[str, Any]:
     evals, calib_err, gnss_hits, fusion_lat, report_lat, n_incidents, chains_multi = [], [], 0, [], [], 0, 0
     for s in seeds:
         sc = generate(seed=s)
-        out = run_fusion(sc.stations, sc.tracks, sc.events, p)
+        out = run_fusion(sc.stations, sc.tracks, sc.events, p, weather=sc.context.get("weather") if use_weather else None)
         # final decisions use tuned thresholds (run_fusion already did)
         evals.append(evaluate(sc.events, out.results))
         fusion_lat.append(out.latency_ms["per_event_mean"])
@@ -138,8 +138,56 @@ To change the baseline on purpose, run `python -m skywatch.eval.benchmark --quic
 justify the new numbers in the PR description. CI flags every PR that changes the file."""
 
 
+def weather_section(test: dict[str, Any], no_weather: dict[str, Any] | None) -> str:
+    if not no_weather:
+        return ""
+    tm, uf = test["track_matching"], test["unknown_flag"]
+    return f"""
+## Ablation: weather-blind sound speed (same test set)
+
+Each synthetic seed has its own temperature (2 to 24 C) and surface wind (1 to 12 m/s), and the truth
+propagates sound with them. Weather-blind matching assumes 15 C in still air.
+
+| metric | with weather | weather-blind |
+|---|---|---|
+| Track matching F1 | {tm['f1']:.4f} | {no_weather['track_matching']['f1']:.4f} |
+| Unknown flag F1 | {uf['f1']:.4f} | {no_weather['unknown_flag']['f1']:.4f} |
+
+The gain is small because loudness-peak picking (seconds) dominates the timing error, not the
+sound-speed error (well under a second at 10 km). It grows with range and wind speed.
+"""
+
+
+def one_to_one_section(test: dict[str, Any], o2o: dict[str, Any] | None) -> str:
+    if not o2o:
+        return ""
+    tm, uf = test["track_matching"], test["unknown_flag"]
+    return f"""
+## Variant: one pass, one event per node (same test set, same thresholds)
+
+`one_to_one=True` lets each aircraft pass explain at most one event per node (Hungarian assignment
+per conflict group, `fusion/assignment.py`). It is **off by default**; toggle it in the dashboard's
+Replay tab (instant) or with `FusionParams(one_to_one=True)`.
+
+| metric | default (greedy) | one-to-one |
+|---|---|---|
+| Track matching precision | {tm['precision']:.3f} | {o2o['track_matching']['precision']:.3f} |
+| Track matching recall | {tm['recall']:.3f} | {o2o['track_matching']['recall']:.3f} |
+| Track matching F1 | {tm['f1']:.3f} | {o2o['track_matching']['f1']:.3f} |
+| Unknown flag F1 | {uf['f1']:.3f} | {o2o['unknown_flag']['f1']:.3f} |
+| Noise false-alarm rate | {test['false_alarm_rate_noise']:.3f} | {o2o['false_alarm_rate_noise']:.3f} |
+| Objective | {objective(test):.4f} | {objective(o2o):.4f} |
+
+It removes many wrong-aircraft matches, but an event that loses its pass usually has nothing else
+to explain it and becomes "unknown", which raises noise false alarms. The objective is a tie, and
+false alarms are what wear out an analyst, so the default stays greedy. Use one-to-one when the
+question is "which aircraft was that?" rather than "what should I look at?".
+"""
+
+
 def write_markdown(path: Path, best: FusionParams, table: list[dict[str, Any]], test: dict[str, Any],
-                   ablation: dict[str, Any], default: dict[str, Any]) -> None:
+                   ablation: dict[str, Any], default: dict[str, Any], no_weather: dict[str, Any] | None = None,
+                   o2o: dict[str, Any] | None = None) -> None:
     tm, uf = test["track_matching"], test["unknown_flag"]
     md = f"""# Evaluation report
 
@@ -197,7 +245,7 @@ Outcome counts (truth -> decision): `{json.dumps(test['counts'])}`
 | Track matching F1 | {tm['f1']:.3f} | {ablation['track_matching']['f1']:.3f} |
 | Unknown flag F1 | {uf['f1']:.3f} | {ablation['unknown_flag']['f1']:.3f} |
 | ADS-B wrongly flagged unknown | {test['adsb_flagged_unknown_rate']:.3f} | {ablation['adsb_flagged_unknown_rate']:.3f} |
-
+{weather_section(test, no_weather)}{one_to_one_section(test, o2o)}
 ## Untuned defaults (same test set)
 
 | metric | tuned | defaults |
@@ -289,10 +337,12 @@ def main(argv: list[str] | None = None) -> int:
     abl_p = FusionParams(**{**{k: getattr(best, k) for k in GRID}, "sound_delay_correction": False})
     ablation = run_test(TEST_SEEDS, abl_p, with_agent=False)
     default = run_test(TEST_SEEDS, FusionParams(), with_agent=False)
+    no_weather = run_test(TEST_SEEDS, best, with_agent=False, use_weather=False)
+    o2o = run_test(TEST_SEEDS, FusionParams.from_dict({**best.to_dict(), "one_to_one": True}), with_agent=False)
     Path(a.out_md).parent.mkdir(parents=True, exist_ok=True)
-    write_markdown(Path(a.out_md), best, table, test, ablation, default)
+    write_markdown(Path(a.out_md), best, table, test, ablation, default, no_weather, o2o)
     Path(a.out_json).write_text(json.dumps({"best_params": {k: getattr(best, k) for k in GRID}, "test": test,
-                                            "ablation_no_sound_delay": ablation, "defaults": default,
+                                            "ablation_no_sound_delay": ablation, "ablation_no_weather": no_weather, "variant_one_to_one": o2o, "defaults": default,
                                             "dev_grid_top10": table[:10]}, indent=2))
     print(f"track F1 {test['track_matching']['f1']}  unknown F1 {test['unknown_flag']['f1']}  "
           f"noise FAR {test['false_alarm_rate_noise']}  | ablation track F1 {ablation['track_matching']['f1']}")

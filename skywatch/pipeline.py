@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .fusion.anomaly import Incident, build_incidents
+from .fusion.assignment import resolve
 from .fusion.calibration import NodeCalibration, estimate_offsets
 from .fusion.chaining import Chain, build_chains
 from .fusion.gnss import GnssReport, InterferenceCell, check_track, interference_map
@@ -57,18 +58,27 @@ def _match_all(events: list[AcousticEvent], stations: dict[str, Station], tracks
         out.append(decide(ev, cands, p))
         lat.append((time.perf_counter() - t) * 1000)
         scored[ev.event_id] = (ev, cands)
+    if p.one_to_one:
+        t = time.perf_counter()
+        out = resolve(scored, out, p, decide)
+        if lat:  # spread the (small) global step over the events it served
+            extra = (time.perf_counter() - t) * 1000 / len(lat)
+            lat = [x + extra for x in lat]
     return out, lat, scored
 
 
 def redecide(scored: dict[str, tuple[AcousticEvent, list[Candidate]]], p: FusionParams) -> list[MatchResult]:
     """Re-run only the decision stage with new thresholds/priors (no geometry)."""
-    return [decide(ev, cands, p) for ev, cands in scored.values()]
+    out = [decide(ev, cands, p) for ev, cands in scored.values()]
+    return resolve(scored, out, p, decide) if p.one_to_one else out
 
 
 def run_fusion(stations: list[Station], tracks: list[Track], events: list[AcousticEvent],
                params: FusionParams | None = None, calibrate: bool = True,
-               calibration_rounds: int = 2) -> FusionOutput:
-    p = params or FusionParams()
+               calibration_rounds: int = 2, weather: dict[str, Any] | None = None) -> FusionOutput:
+    """``weather`` (temp_c, wind_speed_mps, wind_from_deg) makes the sound-speed model use the
+    observed temperature and wind along each source->node path (FusionParams.with_weather)."""
+    p = (params or FusionParams()).with_weather(weather)
     stations = copy.deepcopy(stations)
     st_map = {s.node_id: s for s in stations}
     calib: dict[str, NodeCalibration] = {}

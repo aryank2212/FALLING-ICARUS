@@ -13,7 +13,7 @@ def run(a: argparse.Namespace) -> int:
     from ..fusion.anomaly import build_incidents
     from ..pipeline import run_fusion
     w = _world(a)
-    out = run_fusion(w.stations, w.tracks, w.events, _params(None))
+    out = run_fusion(w.stations, w.tracks, w.events, _params(None), weather=(getattr(w, "context", None) or {}).get("weather"))
     if not out.incidents:
         out.incidents = build_incidents(out.results, {e.event_id: e for e in w.events},
                                         {s.node_id: s for s in out.stations})
