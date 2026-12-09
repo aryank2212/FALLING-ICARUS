@@ -53,7 +53,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 11. ⬜ Onset-timed events and TDOA fixes in fusion and on the map (L8)
 12. ⬜ Doppler-shift cue for speed and class (L3)
 13. ⬜ Posterior calibration: reliability diagram and temperature scaling (L10)
-14. ⬜ GeoJSON/KML export of tracks, incidents and TDOA fixes
+14. ✅ GeoJSON/KML export of tracks, incidents and TDOA fixes
 
 ### Simulation and evaluation
 15. ⬜ Synthetic audio renderer: Doppler, spreading, ISO 9613 absorption, noise beds (L3)
