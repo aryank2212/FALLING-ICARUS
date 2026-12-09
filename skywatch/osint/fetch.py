@@ -42,6 +42,11 @@ def system_resolver(host: str) -> list[str]:
     return sorted({i[4][0] for i in infos})
 
 
+def _connect_order(ips: list[str]) -> list[str]:
+    """IPv4 first (many networks have no IPv6 route), then IPv6; all already vetted."""
+    return sorted(ips, key=lambda ip: (":" in ip, ip))
+
+
 def is_public_ip(ip: str) -> bool:
     a = ipaddress.ip_address(ip.split("%")[0])
     if isinstance(a, ipaddress.IPv6Address) and a.ipv4_mapped:
@@ -129,10 +134,16 @@ class SafeFetcher:
     def __init__(self, resolver: Resolver = system_resolver, transport: httpx.BaseTransport | None = None,
                  timeout_s: float = 10.0, max_bytes: int = MAX_BYTES, max_hops: int = MAX_HOPS):
         self.resolver = resolver
+        self.transport = transport
+        self.timeout_s = timeout_s
         self.max_bytes = max_bytes
         self.max_hops = max_hops
         self.client = httpx.Client(transport=transport, timeout=timeout_s, follow_redirects=False,
                                    headers={"User-Agent": UA, "Accept": "*/*"})
+
+    def with_timeout(self, timeout_s: float) -> SafeFetcher:
+        """Same resolver/transport/limits, different timeout (for slow sources such as crt.sh)."""
+        return SafeFetcher(self.resolver, self.transport, timeout_s, self.max_bytes, self.max_hops)
 
     def get(self, url: str, accept: str | None = None) -> FetchResult:
         t0 = time.time()
@@ -140,17 +151,24 @@ class SafeFetcher:
         current = url
         for _ in range(self.max_hops + 1):
             scheme, _port, host, ips = check_url(current, self.resolver)
-            ip = ips[0]
-            self.client.cookies.clear()  # never carry cookies between hops or requests
             headers = {"Host": urlsplit(current).netloc.split("@")[-1]}
             if accept:
                 headers["Accept"] = accept
             ext = {"sni_hostname": host} if scheme == "https" else {}
-            req = self.client.build_request("GET", _pinned_url(current, ip), headers=headers, extensions=ext)
-            try:
-                resp = self.client.send(req, stream=True)
-            except httpx.HTTPError as e:
-                chain.append(Hop(current, None, ip, error=f"{type(e).__name__}: {str(e)[:160]}"))
+            resp, ip, err = None, None, None
+            for ip in _connect_order(ips):  # fall back across vetted addresses on connection failure only
+                self.client.cookies.clear()  # never carry cookies between hops or requests
+                req = self.client.build_request("GET", _pinned_url(current, ip), headers=headers, extensions=ext)
+                try:
+                    resp = self.client.send(req, stream=True)
+                    break
+                except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+                    err = e
+                except httpx.HTTPError as e:
+                    err = e
+                    break
+            if resp is None:
+                chain.append(Hop(current, None, ip, error=f"{type(err).__name__}: {str(err)[:160]}"))
                 return FetchResult(url, current, None, {}, "", b"", False, chain, round(time.time() - t0, 3))
             try:
                 loc = resp.headers.get("location")
