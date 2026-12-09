@@ -12,3 +12,5 @@ data/runtime/
 *.wav
 *.mp4
 !docs/media/*.mp4
+node_modules/
+package-lock.json

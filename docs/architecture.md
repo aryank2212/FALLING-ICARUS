@@ -100,3 +100,17 @@ evaluation.md, "Ablation").
 | 6 | Explainable reports | timeline, evidence table, hypotheses ruled out, open questions, source log |
 | 7 | Federated learning | not built (threat model notes poisoning risk) |
 | 8 | Cross-modal verification | geometry check implemented and tested (`fusion/crossmodal.py`) |
+
+## Extension points
+
+New features plug in without editing shared files, so parallel work does not collide:
+
+| surface | add a file | contract |
+|---|---|---|
+| CLI | `skywatch/commands/<name>.py` | `register(sub)` adds argparse subcommands; duplicate names fail loudly |
+| API | `skywatch/dashboard/routes/<name>.py` | `register(app, ctx)`; `ctx` has `state`, `brain_kind`, `data_dir`, `incident()`, `is_image()` |
+| UI | `skywatch/dashboard/static/ext/<name>.js` | loaded in name order; use `window.SKY` (`addTab`, `onState`, `onDraw`, `addReportAction`, `api`, `post`, `esc`, `showDialog`) |
+
+CI runs `tests/ui/smoke.mjs` in a real browser with a fixture extension. It fails on any page or console
+error, and is hermetic: map tiles are stubbed and Leaflet is served from npm.
+
