@@ -86,7 +86,14 @@ Residual risk: an injection that slips past the regex can still bias the model's
   unknown key is reported as untrusted.
 
 ### 5. Dashboard / API abuse
-- Binds to `127.0.0.1` by default. There is **no user authentication in this prototype**: put it behind an authenticating reverse proxy before exposing it.
+- Binds to `127.0.0.1` by default. Off loopback, analyst login is required (`dashboard/security.py`): a shared dashboard
+  token (env or a 0600 file) starts a 12 h HttpOnly, SameSite=Strict session; state-changing requests need a double-submit
+  CSRF token. `--no-auth` off loopback prints a warning.
+- Always on: a same-origin check refuses state-changing requests from other sites (a page you browse cannot drive a dashboard
+  on localhost), per-client token-bucket rate limits (login: 8 attempts per 5 minutes), and a hash-chained analyst audit log
+  of every change and every report or export read (`skywatch audit --verify`). Bodies are never logged.
+- Residual risk: one shared token means analysts are named, not individually authenticated; the name is self-declared. Sessions
+  live in memory (a restart logs everyone out). Put a real identity provider in front for multi-team use.
 - Every string from data sources is HTML-escaped in the UI. Source details open via `textContent`, never `innerHTML` (XSS through OSM names or node IDs).
 - Feedback can *suggest* threshold changes but never applies them (`fusion/feedback.py`). Someone who floods "reject" cannot silently desensitise the system.
 - Request size caps on node events. Synthetic ground truth is stripped from every API response and from everything the agent sees (`test_state_hides_truth`, `test_agent_never_sees_ground_truth`).

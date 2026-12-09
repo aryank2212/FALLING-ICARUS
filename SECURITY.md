@@ -25,5 +25,6 @@ The [threat model](docs/threat_model.md) describes the defences. Breaking any of
 | Dashboard | XSS through any data source (OSM names, node IDs, page metadata, filenames), path traversal in artifact endpoints |
 | Secrets | any way a key from `.env` ends up in logs, reports, responses or git |
 
-Out of scope: the dashboard having no login (documented; bind it to localhost or put it behind an
-authenticating proxy), denial of service against free public APIs, and issues in third-party services.
+In scope too: bypassing dashboard login, CSRF or the same-origin check, and editing the audit log without
+`skywatch audit --verify` noticing. Out of scope: the shared-token design itself (documented), denial of service
+against free public APIs, and issues in third-party services.

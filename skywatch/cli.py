@@ -65,7 +65,16 @@ def _serve(world, a: argparse.Namespace) -> int:
     import uvicorn
 
     from .dashboard.app import create_app
-    app = create_app(world, _params(a.params), a.data_dir, a.brain)
+    loopback = a.host in ("127.0.0.1", "localhost", "::1")
+    auth = (not loopback or a.auth) and not a.no_auth
+    if a.no_auth and not loopback:
+        print("WARNING: --no-auth on a network address: anyone who can reach this port can act as an analyst")
+    app = create_app(world, _params(a.params), a.data_dir, a.brain, auth=auth)
+    if auth:
+        from .dashboard.security import load_or_create_token
+        src = "$SKYWATCH_DASHBOARD_TOKEN" if os.environ.get("SKYWATCH_DASHBOARD_TOKEN") else f"{a.data_dir}/keys/dashboard_token"
+        load_or_create_token(Path(a.data_dir))
+        print(f"analyst login required; token in {src}")
     if getattr(a, "live", False):
         _start_live_adsb(app, a)
     kw = {}
@@ -299,6 +308,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--brain", help="scripted | gemini | ollama (default: $SKYWATCH_BRAIN or scripted)")
         p.add_argument("--ssl-cert")
         p.add_argument("--ssl-key")
+        p.add_argument("--auth", action="store_true", help="require analyst login even on loopback")
+        p.add_argument("--no-auth", action="store_true", help="never require login (not recommended off loopback)")
 
     p = sub.add_parser("demo", help="end-to-end synthetic demo, no hardware or keys needed")
     p.add_argument("--seed", type=int, default=7)

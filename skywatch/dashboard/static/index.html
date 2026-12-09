@@ -227,8 +227,12 @@ async function loadExtensions() {
   }
 }
 
+const csrf = () => (document.cookie.match(/(?:^|; )sw_csrf=([^;]*)/) || [])[1] || "";
 async function api(path, opts) {
+  opts = opts || {};
+  if (opts.method && opts.method !== "GET") opts.headers = { ...(opts.headers || {}), "X-CSRF-Token": decodeURIComponent(csrf()) };
   const r = await fetch(path, opts);
+  if (r.status === 401) { location.href = "/login"; throw new Error("login required"); }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
 }
@@ -494,9 +498,10 @@ function renderReplay() {
       return `<tr><td>${esc(s.node_id)}</td><td class="num">${(+s.clock_offset_s).toFixed(2)}</td><td class="num">${c ? c.std_error_s : "–"}</td><td class="num">${c ? c.n_passes : "not enough"}</td></tr>`; }).join("")}</table>
     <p class="dim">Offsets are estimated from confident ADS-B matches and applied only when statistically significant.</p>`;
   $("#replay").innerHTML = h;
-  for (const [k] of PARAMS) $("#p_" + k).oninput = ev => $("#v_" + k).textContent = ev.target.value;
+  // only send what the analyst moved: a slider snaps an observed value (4.6 C) to its step (5 C)
+  for (const [k] of PARAMS) $("#p_" + k).oninput = ev => { ev.target.dataset.dirty = "1"; $("#v_" + k).textContent = ev.target.value; };
   $("#apply").onclick = async () => {
-    const body = Object.fromEntries(PARAMS.map(([k]) => [k, +$("#p_" + k).value]));
+    const body = Object.fromEntries(PARAMS.filter(([k]) => $("#p_" + k).dataset.dirty).map(([k]) => [k, +$("#p_" + k).value]));
     body.one_to_one = $("#p_one_to_one").checked;
     $("#rerunMsg").textContent = "running…";
     const r = await post("/api/fusion/rerun", body);

@@ -99,6 +99,7 @@ protocol in evaluation.md is how to find out by how much.
   street-level photos. A match only means "not ruled out": the same shadow repeats on other dates.
 
 ## Engineering
-- No authentication on the dashboard. Bind to localhost or put it behind an auth proxy.
+- Dashboard login is one shared token with a self-declared analyst name, not per-user accounts. Use an identity-aware
+  proxy if analysts must be individually authenticated.
 - SQLite and single-process state. Fine for a few nodes, not for a city-wide mesh.
 - The ESP32 firmware and federated learning are not built yet.

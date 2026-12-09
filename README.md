@@ -189,8 +189,7 @@ Done: replay pipeline with metrics, Brain interface (Gemini / Ollama / scripted)
 dashboard with replay and review, phone node, multi-node chaining, GNSS monitor (the shipped
 bold extension), self-calibration, TDOA solver, cross-modal check.
 
-Next: measure PANNs on real recorded passes, ESP32 I2S firmware, wire weather-derived wind
-into the matcher, onset-timed events for TDOA, benchmark LLM brains with blind human grading,
-dashboard authentication.
+Next: measure PANNs on real recorded passes, ESP32 I2S firmware,
+onset-timed events for TDOA, benchmark LLM brains with blind human grading.
 
 License: MIT.

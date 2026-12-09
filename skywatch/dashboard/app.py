@@ -12,13 +12,15 @@ Endpoints
   GET  /api/feedback/suggest  threshold suggestion from analyst labels
   POST /api/node/event        signed node event (see ingest/node_protocol.py)
 
-Bind to 127.0.0.1 by default. There is no user auth in this prototype; put it
-behind a reverse proxy with auth before exposing it (see threat model).
+Bind to 127.0.0.1 by default. Analyst login (token sessions, CSRF) is on whenever the dashboard
+is served beyond loopback; rate limiting, same-origin checks and the audit log are always on.
+See dashboard/security.py and the threat model.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from dataclasses import fields
@@ -90,11 +92,17 @@ def _incident(state: State, incident_id: str):
 
 
 def create_app(world: Any, params: FusionParams | None = None, data_dir: str | Path = "data/runtime",
-               brain_kind: str | None = None) -> FastAPI:
+               brain_kind: str | None = None, auth: bool | None = None) -> FastAPI:
+    """``auth``: require analyst login (token sessions + CSRF). None reads $SKYWATCH_AUTH ("1" = on).
+    Same-origin checks, rate limiting and the audit log are always on (dashboard/security.py)."""
+    from .security import Security, install
     state = State(world, params or FusionParams(), Path(data_dir))
     state.refresh_derived()
     app = FastAPI(title="SKYWATCH", docs_url="/api/docs")
     app.state.sky = state
+    if auth is None:
+        auth = os.environ.get("SKYWATCH_AUTH", "") == "1"
+    install(app, Security(state.data_dir, auth))
 
     @app.get("/")
     def index() -> FileResponse:
