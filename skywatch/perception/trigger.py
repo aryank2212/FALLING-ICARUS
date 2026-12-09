@@ -16,7 +16,8 @@ class TriggerPolicy:
 
 
 def should_run_vision(t: float, st: Station, events: list[AcousticEvent], tracks: list[Track],
-                      policy: TriggerPolicy = TriggerPolicy(), last_run_t: float | None = None) -> tuple[bool, str]:
+                      policy: TriggerPolicy | None = None, last_run_t: float | None = None) -> tuple[bool, str]:
+    policy = policy or TriggerPolicy()
     if last_run_t is not None and t - last_run_t < policy.cooldown_s:
         return False, "cooldown"
     for e in events:

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from ...fusion.gnss import check_track
 from ...geo import bearing_deg, haversine_m
 from .base import Tool, ToolContext, ToolResult, obj

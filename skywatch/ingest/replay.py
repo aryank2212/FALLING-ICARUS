@@ -37,7 +37,7 @@ def load_session(path: str | Path) -> Session:
     tracks = load_jsonl(p / "adsb.jsonl") if (p / "adsb.jsonl").exists() else []
     events = []
     if (p / "events.jsonl").exists():
-        events = [AcousticEvent.from_dict(json.loads(l)) for l in (p / "events.jsonl").read_text().splitlines() if l.strip()]
+        events = [AcousticEvent.from_dict(json.loads(line)) for line in (p / "events.jsonl").read_text().splitlines() if line.strip()]
     ctx = json.loads((p / "context.json").read_text()) if (p / "context.json").exists() else {}
     return Session(stations, tracks, sorted(events, key=lambda e: e.t_obs), ctx, p.name)
 

@@ -18,7 +18,7 @@ dependencies = [
 # Heavy, optional perception backends. The core pipeline never needs them.
 audio = ["torch", "panns-inference", "soundfile"]
 vision = ["torch", "rfdetr", "transformers", "pillow"]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
 skywatch = "skywatch.cli:main"
@@ -36,3 +36,21 @@ include = ["skywatch*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP", "S", "PIE"]
+ignore = [
+  "E501",   # long lines: readability over churn; formatter not enforced
+  "E731",   # small lambdas are fine
+  "S101",   # asserts in tests
+  "S311",   # random is used for simulation, not crypto
+  "B905",   # zip() strictness not needed on 3.11 baseline
+  "UP037",  # quoted annotations kept for readability with __future__
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "E501", "B"]

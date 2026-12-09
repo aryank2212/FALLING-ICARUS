@@ -10,7 +10,7 @@ import math
 def solar_position(lat: float, lon: float, when: dt.datetime) -> dict[str, float]:
     if when.tzinfo is None:
         raise ValueError("time must be timezone-aware (use UTC)")
-    t = when.astimezone(dt.timezone.utc)
+    t = when.astimezone(dt.UTC)
     jd = t.timestamp() / 86400.0 + 2440587.5
     jc = (jd - 2451545.0) / 36525.0
     l0 = (280.46646 + jc * (36000.76983 + jc * 0.0003032)) % 360

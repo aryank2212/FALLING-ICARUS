@@ -31,7 +31,7 @@ class FeedbackLog:
     def entries(self) -> list[dict[str, Any]]:
         if not self.path.exists():
             return []
-        return [json.loads(l) for l in self.path.read_text().splitlines() if l.strip()]
+        return [json.loads(line) for line in self.path.read_text().splitlines() if line.strip()]
 
 
 def suggest_unknown_threshold(entries: list[dict[str, Any]], current: float) -> dict[str, Any]:

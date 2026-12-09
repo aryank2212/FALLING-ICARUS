@@ -4,13 +4,13 @@ import time
 import numpy as np
 import pytest
 
+from skywatch.eval.metrics import evaluate, parse_truth, prf
 from skywatch.ingest.adsb import AdsbStore, normalise_opensky, normalise_readsb
 from skywatch.ingest.audio_events import extract_events
 from skywatch.ingest.node_protocol import NodeGateway, NodeRejected, sign
+from skywatch.models import AcousticEvent, Station
 from skywatch.perception.audio_classifier import band_energies_db, classify_bands
 from skywatch.perception.trigger import should_run_vision
-from skywatch.eval.metrics import evaluate, parse_truth, prf
-from skywatch.models import AcousticEvent, Station
 
 
 def test_normalise_readsb_units():
@@ -44,22 +44,27 @@ def _payload(node="phone-1", t=None, nonce="n1", seq=1, lat=52.0, lon=5.0):
 
 def test_node_gateway_accepts_signed_and_blocks_attacks():
     gw = NodeGateway(keys={"phone-1": "s3cret"}, allow_unsigned=False)
-    p = _payload(); p["sig"] = sign(p, "s3cret")
+    p = _payload()
+    p["sig"] = sign(p, "s3cret")
     ev, st = gw.verify(p)
     assert ev.node_id == "phone-1" and st.lat == 52.0
 
     with pytest.raises(NodeRejected, match="replay"):  # same nonce again
         gw.verify(p)
-    bad = _payload(nonce="n2", seq=2); bad["sig"] = sign(bad, "wrong")
+    bad = _payload(nonce="n2", seq=2)
+    bad["sig"] = sign(bad, "wrong")
     with pytest.raises(NodeRejected, match="signature"):
         gw.verify(bad)
-    old = _payload(nonce="n3", seq=3, t=time.time() - 3600); old["sig"] = sign(old, "s3cret")
+    old = _payload(nonce="n3", seq=3, t=time.time() - 3600)
+    old["sig"] = sign(old, "s3cret")
     with pytest.raises(NodeRejected, match="timestamp"):
         gw.verify(old)
-    moved = _payload(nonce="n4", seq=4, lat=52.1); moved["sig"] = sign(moved, "s3cret")
+    moved = _payload(nonce="n4", seq=4, lat=52.1)
+    moved["sig"] = sign(moved, "s3cret")
     with pytest.raises(NodeRejected, match="moved"):
         gw.verify(moved)
-    stale = _payload(nonce="n5", seq=1); stale["sig"] = sign(stale, "s3cret")
+    stale = _payload(nonce="n5", seq=1)
+    stale["sig"] = sign(stale, "s3cret")
     with pytest.raises(NodeRejected, match="sequence"):
         gw.verify(stale)
     with pytest.raises(NodeRejected, match="unknown node"):

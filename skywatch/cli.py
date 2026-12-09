@@ -63,6 +63,7 @@ def cmd_sim(a: argparse.Namespace) -> int:
 
 def _serve(world, a: argparse.Namespace) -> int:
     import uvicorn
+
     from .dashboard.app import create_app
     app = create_app(world, _params(a.params), a.data_dir, a.brain)
     if getattr(a, "live", False):

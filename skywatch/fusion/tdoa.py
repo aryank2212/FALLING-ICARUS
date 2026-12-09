@@ -40,7 +40,7 @@ def locate(nodes: list[tuple[float, float]], arrival_times: list[float], c: floa
 
     x = np.array(to_enu(*initial, lat0, lon0)) if initial else P.mean(axis=0) + 1.0
     k = 0
-    for k in range(1, iters + 1):
+    for k in range(1, iters + 1):  # noqa: B007 - k is reported after the loop
         r = np.linalg.norm(P - x, axis=1) + 1e-9
         f = (r[others] - r[ref]) - dd
         J = (x - P[others]) / r[others, None] - (x - P[ref]) / r[ref]

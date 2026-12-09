@@ -7,7 +7,6 @@ individuals). OSM queries only ask for aviation and road infrastructure.
 from __future__ import annotations
 
 import datetime as dt
-from typing import Any
 
 from ...geo import haversine_m
 from .base import Tool, ToolContext, ToolResult, obj
@@ -36,8 +35,8 @@ def aircraft_registry(ctx: ToolContext, icao24: str) -> ToolResult:
 def weather(ctx: ToolContext, lat: float, lon: float, t: float) -> ToolResult:
     if ctx.offline:
         return ToolResult(ctx.world.context.get("weather", {}), "B", "offline:scenario_weather")
-    when = dt.datetime.fromtimestamp(t, dt.timezone.utc)
-    age_days = (dt.datetime.now(dt.timezone.utc) - when).days
+    when = dt.datetime.fromtimestamp(t, dt.UTC)
+    age_days = (dt.datetime.now(dt.UTC) - when).days
     hourly = "temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,precipitation"
     if age_days <= 7:
         url = "https://api.open-meteo.com/v1/forecast"
@@ -101,7 +100,7 @@ def sentinel_imagery(ctx: ToolContext, lat: float, lon: float, date: str) -> Too
     try:
         dt.date.fromisoformat(date)
     except ValueError:
-        raise ValueError("date must be YYYY-MM-DD")
+        raise ValueError("date must be YYYY-MM-DD") from None
     url = (f"https://browser.dataspace.copernicus.eu/?zoom=14&lat={lat:.5f}&lng={lon:.5f}"
            f"&datasetId=S2_L2A_CDAS&fromTime={date}T00:00:00.000Z&toTime={date}T23:59:59.999Z")
     return ToolResult({"copernicus_browser_url": url, "resolution_m": 10,

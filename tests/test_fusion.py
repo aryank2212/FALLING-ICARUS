@@ -1,9 +1,9 @@
-import math
 
 from conftest import straight_track
+
 from skywatch.fusion.anomaly import build_incidents
 from skywatch.fusion.calibration import estimate_offsets
-from skywatch.fusion.chaining import build_chains, predict_arrivals
+from skywatch.fusion.chaining import predict_arrivals
 from skywatch.fusion.crossmodal import CameraModel, check
 from skywatch.fusion.gnss import check_track, interference_map
 from skywatch.fusion.matcher import FusionParams, match_event

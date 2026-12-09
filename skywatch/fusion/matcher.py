@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
-from typing import Any, Iterable
+from typing import Any
 
 from ..geo import angle_diff_deg
 from ..models import AIRCRAFT_CLASSES, AcousticEvent, Station, Track
