@@ -80,7 +80,7 @@ def run_brain(kind: str, seeds: list[int], max_incidents: int = 4) -> dict[str, 
         brain = Metered(make_brain(kind))
     except RuntimeError as e:
         return {"brain": kind, "skipped": str(e)}
-    rows = []
+    rows: list[dict[str, Any]] = []
     t_all = time.perf_counter()
     for s in seeds:
         sc = generate(seed=s)
