@@ -67,6 +67,7 @@ class State:
         self.signing_key = load_or_create_key(data_dir / "keys" / "report_signing.pem")
         self.public_key_b64 = public_b64(self.signing_key.public_key())
         self.lock = threading.RLock()
+        self.auto: Any = None               # live auto-investigation queue (dashboard/autoinvest.py)
         self.vision: dict[str, Any] = {}   # event_id -> keyframe result (perception/vision_link.py)
         self.gateway = NodeGateway(stations={s.node_id: s for s in world.stations})
         self.weather = (getattr(world, "context", None) or {}).get("weather")
@@ -95,6 +96,8 @@ class State:
             inc.status = self.status.get(inc.event_ids[0], "open")
         self.store.upsert_incidents(o.incidents)
         self.alerter.consider(o.incidents, self.live)
+        if self.auto is not None:
+            self.auto.consider(o.incidents, self.live)
 
     def report_path(self, anchor: str, ext: str = "json") -> Path:  # ext: json | md | verdict.json
         safe = "".join(c for c in anchor if c.isalnum() or c in "-_")
@@ -125,6 +128,9 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
     if auth is None:
         auth = os.environ.get("SKYWATCH_AUTH", "") == "1"
     install(app, Security(state.data_dir, auth))
+    from .autoinvest import AutoConfig, AutoInvestigator
+    state.auto = AutoInvestigator(state, brain_kind, AutoConfig.from_env())
+    state.auto.consider(state.out.incidents, state.live)
 
     @app.get("/")
     def index() -> FileResponse:

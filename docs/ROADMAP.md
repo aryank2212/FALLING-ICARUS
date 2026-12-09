@@ -100,7 +100,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 48. ✅ ESP32 I2S firmware and flashing guide (L15)
 49. ✅ Federated learning prototype with trimmed-mean aggregation
 50. ✅ GNSS interference time-series and export
-51. ⬜ Live-mode auto-investigation queue with budget (L9)
+51. ✅ Live-mode auto-investigation queue with budget (L9)
 52. ✅ Face-blur recall: flipped-profile pass and person-region option (L12)
 
 ### Extras (beyond the 52 plans)
