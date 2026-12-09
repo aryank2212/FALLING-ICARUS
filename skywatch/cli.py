@@ -120,9 +120,13 @@ def cmd_demo(a: argparse.Namespace) -> int:
           f"{sum(len(c.stations) > 1 for c in out.chains)} multi-node chains")
     reports = Path(a.data_dir) / "reports"
     reports.mkdir(parents=True, exist_ok=True)
+    from .agent.integrity import load_or_create_key, sign_report
+    key = load_or_create_key(Path(a.data_dir) / "keys" / "report_signing.pem")  # same key the dashboard uses
     for inc in out.incidents[: a.investigate]:
         rep = investigate_incident(inc, out, sc, brain=make_brain(a.brain))
-        (reports / f"{inc.event_ids[0]}.json").write_text(json.dumps(rep.to_dict()))
+        d = sign_report(rep.to_dict(), key)
+        rep.signed_at, rep.signature = d["signed_at"], d["signature"]
+        (reports / f"{inc.event_ids[0]}.json").write_text(json.dumps(d, default=str))
         (reports / f"{inc.event_ids[0]}.md").write_text(rep.markdown())
         print(f"  {inc.incident_id}: {rep.classification} ({rep.confidence:.2f}) via {rep.brain} in {rep.latency_s:.2f}s")
     if a.no_serve:
@@ -190,7 +194,9 @@ def cmd_photo(a: argparse.Namespace) -> int:
     texts = list(a.text or [])
     for f in a.text_file or []:
         texts.append(Path(f).read_text()[:4000])
-    rep = investigate_photo(a.image, texts, brain=make_brain(a.brain), offline=a.offline, out_dir=a.out_dir)
+    from .agent.integrity import default_key_path, load_or_create_key
+    rep = investigate_photo(a.image, texts, brain=make_brain(a.brain), offline=a.offline, out_dir=a.out_dir,
+                            signing_key=load_or_create_key(default_key_path()))
     print(rep.markdown())
     return 0
 
@@ -255,6 +261,24 @@ def cmd_verify_post(a: argparse.Namespace) -> int:
     rep = verify_post(a.url, a.media, a.claimed_time, a.claimed_place, with_archive=not a.no_archive)
     print(json.dumps(rep.to_dict(), indent=2, default=str))
     return 0
+
+
+def cmd_keygen(a: argparse.Namespace) -> int:
+    from .agent.integrity import default_key_path, key_id, load_or_create_key, public_b64
+    path = Path(a.path) if a.path else default_key_path()
+    existed = path.exists()
+    pub = load_or_create_key(path).public_key()
+    print(f"{'existing' if existed else 'created'} signing key: {path} (keep it private; it is git-ignored under data/)")
+    print(f"key id:     {key_id(pub)}")
+    print(f"public key: {public_b64(pub)}   (share this so others can check your reports)")
+    return 0
+
+
+def cmd_verify_report(a: argparse.Namespace) -> int:
+    from .agent.integrity import verify_report
+    res = verify_report(json.loads(Path(a.report).read_text()), a.trust or None)
+    print(json.dumps(res, indent=2))
+    return 0 if res["valid"] else 2
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -381,6 +405,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--claimed-place")
     p.add_argument("--no-archive", action="store_true")
     p.set_defaults(fn=cmd_verify_post)
+
+    p = sub.add_parser("keygen", help="create (or show) the Ed25519 key used to sign reports")
+    p.add_argument("--path", help="key file (default: $SKYWATCH_SIGNING_KEY_FILE or data/runtime/keys/report_signing.pem)")
+    p.set_defaults(fn=cmd_keygen)
+
+    p = sub.add_parser("verify-report", help="check a report's evidence chain and signature; exit 0 only if valid")
+    p.add_argument("report", help="report JSON file")
+    p.add_argument("--trust", action="append", help="base64 public key you trust (repeatable)")
+    p.set_defaults(fn=cmd_verify_report)
 
     a = ap.parse_args(argv)
     if a.cmd == "serve" and a.live and (a.lat is None or a.lon is None):

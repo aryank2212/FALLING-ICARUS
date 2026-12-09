@@ -378,7 +378,7 @@ def open_case(path: str | Path, texts: list[str] | None = None, out_dir: str | P
 
 def investigate_photo(path: str | Path, texts: list[str] | None = None, brain: Brain | None = None,
                       offline: bool = False, out_dir: str | Path | None = None, max_steps: int = MAX_STEPS,
-                      settings: PhotoSettings | None = None) -> Report:
+                      settings: PhotoSettings | None = None, signing_key: Any = None) -> Report:
     t0 = time.time()
     case = open_case(path, texts, out_dir, settings)
     brain = brain or make_brain()
@@ -421,8 +421,13 @@ def investigate_photo(path: str | Path, texts: list[str] | None = None, brain: B
                                         place=place, coarsened=True)
         elif loc:
             rep.warnings.append("location discarded: scene is not public")
+        d = rep.to_dict()
+        if signing_key is not None:
+            from .integrity import sign_report
+            d = sign_report(d, signing_key)
+            rep.signed_at, rep.signature = d["signed_at"], d["signature"]
         (case.out_dir / "report.md").write_text(rep.markdown())
-        (case.out_dir / "report.json").write_text(json.dumps(rep.to_dict()))
+        (case.out_dir / "report.json").write_text(json.dumps(d, default=str))
         return rep
 
     return run_loop(f"PHOTO-{case.metadata.sha256[:8]}", PHOTO_SYSTEM_PROMPT, history, photo_tools(), ctx, graph,
