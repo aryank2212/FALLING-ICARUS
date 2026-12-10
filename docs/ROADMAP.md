@@ -108,4 +108,8 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 54. ✅ Extension architecture: CLI, API and UI plugins so parallel work does not collide
 55. ✅ Browser smoke test in CI (hermetic; fails on any page or console error)
 56. ⬜ Agent verification case: the investigation agent uses the domain, link, archive and post tools
+57. ✅ OSINT workbench: one case for any mix of photos, videos, posts, links, domains, IPs and text;
+    scene-text OCR (23 languages), deep metadata, post-ID times, public post metadata, URL unfurling,
+    infrastructure intel, location fusion with map links, timeline and authenticity; an agent over the
+    evidence (Claude, Gemini, local Ollama with a vision helper and a coach, or scripted)
 

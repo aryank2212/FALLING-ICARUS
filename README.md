@@ -148,6 +148,59 @@ Privacy guardrails that no toggle can turn off, enforced in code:
   tools and EXIF GPS, and the report becomes a privacy audit of what the image exposes.
 - Geocoding never resolves to an individual dwelling.
 
+## Investigate anything: the OSINT workbench
+
+One input for everything: paste links to posts or pages, domains, IP addresses, captions or claims,
+and drop in photos or videos. The dashboard's **Investigate** tab (or `skywatch osint`) works out
+what each input is, runs every collector that applies in parallel, and fuses the results into one
+signed evidence board with location candidates on the map:
+
+| input | what runs |
+|---|---|
+| photo | full EXIF/XMP/IPTC (time with UTC offset, GPS with heading and accuracy, newsroom place fields, edit history), file-name timestamps, embedded-thumbnail mismatch, C2PA/AI declarations, ELA/noise hints, scene-text OCR in 23 languages, reverse-image-search hand-offs |
+| video | container metadata (creation time, the phone's location tag, device, encoder), scene-change keyframes, each through the photo pipeline |
+| post / page link | post time decoded from the ID (X, TikTok, Instagram, Threads, Bluesky, Mastodon, Discord, LinkedIn), public metadata without login (X, YouTube, TikTok, Bluesky, Mastodon, Reddit, Telegram), page metadata, Wayback first-seen, the post's images, hidden redirects and tracking/sharer IDs in the URL |
+| domain / host | RDAP registration, DNS, certificate transparency, TLS certificate, hosting network, open ports and CVEs (Shodan InternetDB), tech stack, analytics/ad IDs, favicon hash, mail spoofability, urlscan and OTX history, lookalike domains |
+| IP | reverse DNS, network owner, open ports, links to Shodan/Censys/AbuseIPDB |
+| text | phone prefixes, country-code domains, coordinates and plus codes, postcodes, currency, street words, distinctive letters, language |
+
+**Location fusion.** Candidates come from GPS, coordinates in text, IPTC place fields, names read
+on signs searched in OpenStreetMap, *pairs* of names found next to each other (a shop and a street),
+postcodes, and country priors (phone codes, domains, language, currency, the camera's UTC offset).
+Independent clues landing in the same town reinforce each other; captions are treated as claims to
+test, not evidence. An optional shadow measurement adds the sun-elevation band. Every candidate
+carries its evidence and Street View / satellite / Mapillary links. On a real Commons photo of a
+Berlin street sign, the deterministic pipeline alone (no AI) placed the photo within 10 m of its
+true GPS position, from nothing but the image link.
+
+**The agent.** "Run AI agent" hands the evidence board and the face-blurred images to a reasoning
+model that verifies hypotheses with tools: zoom and OCR a sign, geocode, find places where two
+names are close, structured OpenStreetMap searches (a mosque within 100 m of a fuel station), sun and
+timezone checks, weather, and follow-up lookups of URLs, domains and IPs it discovers. Brains:
+
+```bash
+skywatch brains        # what is usable here and what each needs
+```
+
+* **Claude** (`ANTHROPIC_API_KEY`) or **Gemini** (`GEMINI_API_KEY`, free tier): strongest, see images directly.
+* **Local Ollama**: picks the best installed model; a text-only tool-calling model (e.g. `qwen3:8b`)
+  gets a local vision helper. A coach keeps small models on track (repeated failures, duplicate calls,
+  steps left; only the report tool on the last steps).
+* **Scripted**: no model; writes a cited report from the deterministic evidence.
+
+```bash
+skywatch osint https://x.com/someone/status/1585341984679469056 example.com "caption" --file photo.jpg --scene public --agent
+skywatch osint --file clip.mp4 --claimed-place "Kharkiv" --claimed-time 2026-03-01T10:00:00Z
+```
+
+**Privacy, enforced in code.** When media is present, GPS and place search are used only if the
+scene is declared public (by the analyst, or by the agent after looking; "private" from either side
+wins and is final). Private homes become a privacy audit. Faces are blurred in every pixel a model
+sees and in every served image; personal metadata (artist, owner, serial numbers, by-lines) is
+reported as present but never shown; author and account fields of posts are dropped; numbers on signs
+only reveal a country code and are never looked up. There is no face recognition, people search,
+username enumeration or phone/e-mail lookup.
+
 ## Verification desk: domains, links, archives, posts, media
 
 Content and infrastructure OSINT, in the dashboard's **Verify** tab or the CLI:
