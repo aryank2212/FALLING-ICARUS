@@ -8,6 +8,12 @@ separate seeds from the ones reported. But it is still a model of the world writ
 by the same author as the matcher. Real performance will be worse. The real-data
 protocol in evaluation.md is how to find out by how much.
 
+The generator also gives every audible pass its own event at every station. Rendering the
+same scenarios to sound and running the real extractor on it
+([audio-evaluation.md](audio-evaluation.md)) shows that most passes are masked by
+overlapping traffic: about a third as many events, and far fewer hidden objects surfaced.
+Treat the benchmark's hidden-object and unknown-flag numbers as an upper bound.
+
 ## Acoustic classification is the weakest link
 - The simulated classifier is a confusion model. **PANNs/AST have not yet been
   measured on real aircraft recordings in this repo.**
