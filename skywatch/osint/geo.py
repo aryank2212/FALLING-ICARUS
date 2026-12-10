@@ -495,8 +495,19 @@ def map_links(lat: float, lon: float, when: dt.datetime | None = None, zoom: int
 # ---------------------------------------------------------------- candidates and fusion
 BASE = {"gps": 6.0, "video_gps": 6.0, "coordinates": 5.0, "plus_code": 5.0, "iptc": 3.5, "cooccurrence": 4.5,
         "gazetteer_street": 2.2, "gazetteer": 1.6, "postcode": 2.0, "feature_search": 3.0, "page_geo": 3.0,
-        "claimed": 0.0, "country": 0.8, "caption_place": 0.8}
-NOT_INDEPENDENT = {"caption_place", "claimed", "country", "nearby_support", "sun_band"}
+        "claimed": 0.0, "country": 0.8, "caption_place": 0.8, "brand": 0.35}
+NOT_INDEPENDENT = {"caption_place", "claimed", "country", "nearby_support", "sun_band", "brand"}
+
+# OSM feature kinds that locate a *business, brand or institution*, not where a photo was taken.
+# A company/shop/product name read off a logo, poster, sign or product matches one of these, so a lone
+# match is a weak lead: "DASSAULT" on a poster finds Dassault Systèmes in France, not the room you are in.
+COMMERCIAL_KINDS = ("office=", "shop=", "craft=", "amenity=company", "man_made=works", "brand", "operator",
+                    "landuse=commercial", "landuse=industrial", "landuse=retail",
+                    "building=commercial", "building=industrial", "building=office", "building=retail")
+
+
+def is_commercial(kind: str) -> bool:
+    return any(kind == k or kind.startswith(k) for k in COMMERCIAL_KINDS)
 
 
 @dataclass

@@ -45,6 +45,7 @@ from ..agent.memory import ClaimGraph
 from ..imaging.clean import blur_boxes, detect_faces
 from ..imaging.core import fit, load
 from . import clues as cl
+from . import geo
 from .fetch import FetchBlocked, SafeFetcher
 from .geo import (
     Candidate,
@@ -467,9 +468,14 @@ def _location(c: _Ctx, rep: CaseReport, clueset: cl.ClueSet, allowed: bool) -> N
             sid = c.src("gazetteer_search", {"query": q, "countries": strong}, [h.to_dict() for h in hits],
                         "https://nominatim.openstreetmap.org/search", "gazetteer")
             for h in hits[:3]:
-                cands.append(Candidate(h.lat, h.lon, radius_for(h), f"{h.name} ({h.area})"[:160], kind, h.country_code,
-                                       evidence=[{"kind": kind, "detail": f"'{q}' from {origin} matched {h.kind}", "source_id": sid,
-                                                  "query": q.casefold()}]))
+                # a company/shop/brand match locates the business, not the photo (a logo, poster or product)
+                brandish = geo.is_commercial(h.kind)
+                ck = "brand" if brandish else kind
+                detail = (f"'{q}' from {origin} matched {h.kind} — this locates a business/brand of that name, "
+                          "NOT necessarily where the photo was taken" if brandish
+                          else f"'{q}' from {origin} matched {h.kind}")
+                cands.append(Candidate(h.lat, h.lon, radius_for(h), f"{h.name} ({h.area})"[:160], ck, h.country_code,
+                                       evidence=[{"kind": ck, "detail": detail, "source_id": sid, "query": q.casefold()}]))
         if len(names) >= 2:
             try:
                 pairs = pair_search(gaz, [n["query"] for n in names[:3]], strong or None, 300)
@@ -527,7 +533,27 @@ def _location(c: _Ctx, rep: CaseReport, clueset: cl.ClueSet, allowed: bool) -> N
     loc["candidates"] = [x.to_dict() for x in ranked]
     loc["claimed_check"] = claimed_vs(ranked)
     loc["source_ids"]["fusion"] = c.src("location_fusion", {"n_inputs": len(cands)}, loc["candidates"], "local:geo_fusion", "geo_fusion")
-    if not ranked:
+    # Is any candidate actually trustworthy? A trustworthy lead is hard evidence (GPS, coordinates, a plus
+    # code, an IPTC/postcode field) or a name that is corroborated (a second clue nearby, or a strong country
+    # prior). A lone gazetteer or brand match on one OCR'd word is NOT: it can land anywhere on Earth.
+    reals = [x for x in ranked if x.kind not in ("claimed", "country")]
+    HARD = {"gps", "video_gps", "coordinates", "plus_code", "iptc", "postcode", "cooccurrence", "feature_search", "page_geo"}
+    strong_prior = bool(priors) and priors[0]["score"] >= 2.0
+    trustworthy = any(x.kind in HARD or any(e.get("kind") == "nearby_support" for e in x.evidence) for x in reals)
+    loc["determined"] = bool(trustworthy or strong_prior or any(x.kind in HARD for x in reals))
+    if reals and not loc["determined"]:
+        lead = reals[0]
+        brandish = lead.kind == "brand"
+        loc["notes"].append(
+            f"Location undetermined. The only lead is the name '{lead.label.split(' (')[0]}'"
+            + (" — a business/brand/product name, which appears wherever that brand does (a logo, poster, sign or "
+               "product), not where the photo was taken." if brandish else
+               ", matched in the gazetteer but with nothing to corroborate it.")
+            + " There is no GPS, no coordinates, no second clue pointing to the same place, and no country indicator. "
+              "The candidates below are leads to check by hand, not an answer. A vision model reading the scene "
+              "(architecture, script on signs, vegetation, vehicles) would help.")
+    elif not ranked:
+        loc["determined"] = False
         loc["notes"].append("No place-level candidate: no GPS, no coordinates, and no searchable names were found. "
                             "A vision model (or a human) reading the scene is needed.")
 
@@ -654,10 +680,14 @@ def _leads(rep: CaseReport) -> None:
 def _findings(rep: CaseReport) -> None:
     F = rep.findings
     cands = rep.location.get("candidates") or []
-    top = next((x for x in cands if x["kind"] != "claimed"), None)
-    if top:
+    top = next((x for x in cands if x["kind"] not in ("claimed", "country")), None)
+    if top and rep.location.get("determined"):
         F.append({"area": "location", "detail": f"best location candidate: {top['label']} (±{top['radius_m'] / 1000:.1f} km, "
                                                 f"from {', '.join(sorted({e.get('kind', '') for e in top['evidence']}))})",
+                  "source_id": rep.location.get("source_ids", {}).get("fusion")})
+    elif top:
+        F.append({"area": "location", "detail": f"location undetermined — only a weak, uncorroborated lead ({top['label']}); "
+                                                "see the location notes. Not a reliable answer.",
                   "source_id": rep.location.get("source_ids", {}).get("fusion")})
     pri = rep.location.get("country_priors") or []
     if pri and pri[0]["score"] >= 2.0:

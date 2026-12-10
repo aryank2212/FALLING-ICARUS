@@ -162,3 +162,36 @@ def test_api_case_agent_and_file_rules(tmp_path, photo):
     sb = client.post("/api/osint/sunband", json={"utc": "2024-06-21T09:00:00Z", "elevation_deg": 35}).json()
     assert sb["outer"] and abs(sb["check_elevation_deg"] - 35) < 0.3
     assert "brains" in client.get("/api/osint/brains").json()
+
+
+class _BrandGaz:
+    """A gazetteer that only ever matches a brand/company feature, wherever it is asked."""
+    dropped_dwellings = 0
+
+    def search(self, q, cc=None, limit=6):
+        from skywatch.osint.geo import Place
+        return [Place("Dassault Systèmes", 48.7871, 2.2112, "office=company", "FR", "Vélizy, France", 0.4, None, q)]
+
+    def reverse_area(self, lat, lon):
+        return {}
+
+
+def test_brand_only_photo_is_undetermined_not_a_confident_guess(tmp_path):
+    import io
+
+    from PIL import Image
+    plain = tmp_path / "poster.jpg"              # no EXIF, no GPS: the only lead is the brand word
+    buf = io.BytesIO()
+    Image.new("RGB", (240, 180), (90, 90, 90)).save(buf, "JPEG")
+    plain.write_bytes(buf.getvalue())
+    # the only lead is a company/brand name (passed as text so no vision model is needed) -> no confident location
+    rep = run_case(CaseInput(text="Dassault Rafale", files=[(plain, "poster.jpg")], scene="public"),
+                   tmp_path / "cases", gazetteer=_BrandGaz(), overpass=None)
+    d = rep.to_dict()
+    assert d["location"]["determined"] is False
+    assert any("undetermined" in n.lower() for n in d["location"]["notes"])
+    assert any(c["kind"] == "brand" for c in d["location"]["candidates"])
+    # the scripted agent must say undetermined and pin no location
+    r = investigate_case(d, tmp_path / "cases" / rep.case_id, brain=brain_mod.ScriptedBrain(),
+                         online=False, fetcher=None).to_dict()
+    assert r["location"] is None and "undetermined" in r["classification"].lower()

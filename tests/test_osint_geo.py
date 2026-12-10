@@ -149,3 +149,14 @@ def test_map_links_and_haversine():
     links = map_links(52.5, 13.4, dt.datetime(2024, 5, 12, 8, 30, tzinfo=dt.UTC))
     assert all(v.startswith("https://") for v in links.values()) and "suncalc" in links
     assert abs(haversine_m((0, 0), (0, 1)) - 111_195) < 50
+
+
+def test_brand_name_is_not_a_location():
+    from skywatch.osint.geo import Candidate, is_commercial, rank_candidates
+    assert is_commercial("office=company") and is_commercial("shop=supermarket") and is_commercial("landuse=industrial")
+    assert not is_commercial("highway=residential") and not is_commercial("place=city")
+    # a lone brand match must not win a confident score, even against the country prior
+    brand = Candidate(48.78, 2.21, 500, "Dassault Systèmes (France)", "brand", "FR",
+                      evidence=[{"kind": "brand", "query": "dassault"}])
+    r = rank_candidates([brand], [])
+    assert r[0].score < 1.0                       # brand base 0.35, no corroboration
