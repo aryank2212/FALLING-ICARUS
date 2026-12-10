@@ -13,7 +13,6 @@ dependencies = [
   "pillow>=10",
   "opencv-python-headless>=4.8",
   "cryptography>=42",
-  "rich>=13",
 ]
 
 [project.optional-dependencies]
@@ -21,6 +20,7 @@ dependencies = [
 audio = ["torch", "panns-inference", "soundfile"]
 vision = ["torch", "rfdetr", "transformers", "pillow"]
 provenance = ["c2pa-python>=0.39"]   # cryptographic validation of C2PA content credentials
+secops = ["rich>=13"]                # terminal output for the secops tools; import it lazily, like the backends above
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=2.4"]
 
 [project.scripts]
