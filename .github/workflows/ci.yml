@@ -110,6 +110,45 @@ jobs:
           SKYWATCH_OFFLINE: "1"
         run: python -m skywatch.eval.benchmark --quick
 
+  audio-gate:
+    # Rendered-audio ground-truth run: seeded scenarios rendered to WAV, events extracted from
+    # the audio and scored against ground truth (skywatch/eval/audio_e2e.py, numpy only).
+    # Fails when a headline number crosses its limit in skywatch/eval/audio_gate.py.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.13.14"  # pinned: a new uv release must not turn CI red on its own
+          python-version: "3.13"
+          activate-environment: true
+          enable-cache: true
+      - name: Install (exact versions from uv.lock)
+        run: uv sync --frozen
+      - name: Rendered-audio run against ground truth (seeds 101-103)
+        id: run
+        env:
+          SKYWATCH_OFFLINE: "1"
+        run: |
+          # Until the audio pipeline (PR 27) is on this branch there is nothing to run.
+          if [ ! -f skywatch/eval/audio_e2e.py ]; then
+            echo "::warning title=audio gate skipped::skywatch.eval.audio_e2e is not on this branch yet"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python -m skywatch.eval.audio_e2e --out-json audio_e2e.json
+      - name: Gate
+        if: steps.run.outputs.skip != 'true'
+        run: python -m skywatch.eval.audio_gate audio_e2e.json
+      - name: Keep the run's numbers
+        if: always() && steps.run.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: audio-e2e
+          path: audio_e2e.json
+          if-no-files-found: ignore
+
   ui-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 15
