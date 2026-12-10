@@ -80,6 +80,17 @@ flowchart LR
 
 More: [docs/architecture.md](docs/architecture.md).
 
+## Docker
+
+```bash
+docker compose up                                  # synthetic demo on http://localhost:8000
+docker compose exec skywatch cat /data/keys/dashboard_token   # analyst login token
+SKYWATCH_LAT=52.05 SKYWATCH_LON=5.15 docker compose --profile live up skywatch-live
+```
+
+The image runs as a non-root user on a read-only filesystem with all capabilities dropped; data lives
+in a named volume. The port is published on 127.0.0.1 only: put a TLS reverse proxy in front to share it.
+
 ## Using real data
 
 ```bash
@@ -189,8 +200,7 @@ Done: replay pipeline with metrics, Brain interface (Gemini / Ollama / scripted)
 dashboard with replay and review, phone node, multi-node chaining, GNSS monitor (the shipped
 bold extension), self-calibration, TDOA solver, cross-modal check.
 
-Next: measure PANNs on real recorded passes, ESP32 I2S firmware, wire weather-derived wind
-into the matcher, onset-timed events for TDOA, benchmark LLM brains with blind human grading,
-dashboard authentication.
+Next: measure PANNs on real recorded passes, ESP32 I2S firmware,
+onset-timed events for TDOA, benchmark LLM brains with blind human grading.
 
 License: MIT.

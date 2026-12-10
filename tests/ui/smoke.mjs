@@ -79,6 +79,30 @@ await page.click("#vgo");
 await page.waitForFunction(() => /Done in|Error/.test(document.querySelector("#vmsg").textContent), null, { timeout: 15000 });
 check((await page.textContent("#vout")).includes("brand_in_subdomain"), "verify desk link analysis (offline) works");
 
+// built-in extension tabs (static/ext/*.js): each must open; the interactive ones get a real round trip
+for (const tab of ["shadow", "language", "export", "gnss-trend"]) {
+  if (!(await page.$(`nav button[data-pane=${tab}]`))) continue;
+  await page.click(`nav button[data-pane=${tab}]`);
+  check(await page.$eval(`#${tab}`, el => el.classList.contains("on")), `extension tab '${tab}' opens`);
+  if (tab === "shadow") {
+    await page.fill("#shLat", "52.37"); await page.fill("#shLon", "4.90");
+    await page.fill("#shTime", "2026-06-21T11:40:00Z"); await page.fill("#shAz", "0");
+    await page.click("#shGo");
+    await page.waitForSelector("#shOut .banner", { timeout: 10000 });
+    check((await page.textContent("#shOut")).includes("consistent"), "shadow check returns a verdict");
+  }
+  if (tab === "language") {
+    await page.fill("#lgText", "Привіт, як справи? Це тест і все добре");
+    await page.click("#lgGo");
+    await page.waitForSelector("#lgOut table", { timeout: 10000 });
+    check((await page.textContent("#lgOut")).includes("Ukrainian"), "language detection renders");
+  }
+  if (tab === "gnss-trend") {
+    await page.waitForSelector("#gtChart svg", { timeout: 10000 });
+    check(true, "GNSS trend chart renders");
+  }
+}
+
 if (await page.$("nav button[data-pane=selftest]")) { // CI copies a fixture extension into static/ext
   await page.click("nav button[data-pane=selftest]");
   check(/\d+ incidents/.test(await page.textContent("#st-count")), "UI extension tab + state hook work");

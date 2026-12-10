@@ -135,3 +135,36 @@ jobs:
       - name: Server log on failure
         if: failure()
         run: tail -50 /tmp/serve.log
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t skywatch:ci .
+      - name: Run hardened (read-only, no caps) and check health + login wall
+        run: |
+          docker run -d --name sw --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+            -p 127.0.0.1:8000:8000 skywatch:ci
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:8000/api/time && break; sleep 2; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/state)" = 401
+          test "$(docker exec sw id -u)" != 0
+      - name: Container log on failure
+        if: failure()
+        run: docker logs sw | tail -50
+
+  redteam:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -e .
+      - name: Prompt-injection red team (detector floors + end-to-end agent invariants)
+        env:
+          SKYWATCH_OFFLINE: "1"
+        run: skywatch redteam --e2e

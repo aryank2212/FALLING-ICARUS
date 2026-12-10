@@ -46,35 +46,35 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 6. ✅ Community files: SECURITY.md, CONTRIBUTING.md, issue and PR templates
 
 ### Fusion
-7. ⬜ Wind-aware sound speed from weather in the matcher (L4)
-8. ⬜ Global one-to-one event↔track assignment per node (L5)
-9. ⬜ Joint multi-node likelihood for chained matches (L6)
-10. ⬜ Bayesian persistent self-calibration (L7)
-11. ⬜ Onset-timed events and TDOA fixes in fusion and on the map (L8)
-12. ⬜ Doppler-shift cue for speed and class (L3)
-13. ⬜ Posterior calibration: reliability diagram and temperature scaling (L10)
-14. ⬜ GeoJSON/KML export of tracks, incidents and TDOA fixes
+7. ✅ Wind-aware sound speed from weather in the matcher (L4)
+8. ✅ Global one-to-one event↔track assignment per node (L5)
+9. ✅ Joint multi-node likelihood for chained matches (L6) (built and measured; hurt on dev, ships off: see architecture.md)
+10. ✅ Bayesian persistent self-calibration (L7)
+11. ✅ Onset-timed events and TDOA fixes in fusion and on the map (L8)
+12. ✅ Doppler-shift cue for speed and class (L3)
+13. ✅ Posterior calibration: reliability diagram and temperature scaling (L10)
+14. ✅ GeoJSON/KML export of tracks, incidents and TDOA fixes
 
 ### Simulation and evaluation
 15. ⬜ Synthetic audio renderer: Doppler, spreading, ISO 9613 absorption, noise beds (L3)
-16. ⬜ Classifier training pipeline (embedding plus linear probe) (L3)
-17. ⬜ Real-data capture and labelling CLI (L2)
-18. ⬜ Dataset card and session loaders (L2)
-19. ⬜ Incident-agent benchmark with simulated ground truth (L10)
+16. ✅ Classifier training pipeline (embedding plus linear probe) (L3)
+17. ✅ Real-data capture and labelling CLI (L2)
+18. ✅ Dataset card and session loaders (L2)
+19. ✅ Incident-agent benchmark with simulated ground truth (L10)
 20. ✅ Benchmark regression gate in CI (L1)
-21. ⬜ Brain leaderboard: accuracy, latency, cost (L10)
+21. ✅ Brain leaderboard: accuracy, latency, cost (L10)
 
 ### Perception
-22. ⬜ PANNs evaluation harness and class-map tuning (L3)
-23. ⬜ Keyframe ingestion from nodes and RF-DETR gating end to end
-24. ⬜ Cross-modal check wired into fusion with a camera calibration file
+22. ✅ PANNs evaluation harness and class-map tuning (L3)
+23. ✅ Keyframe ingestion from nodes and RF-DETR gating end to end
+24. ✅ Cross-modal check wired into fusion with a camera calibration file
 
 ### Agent
 25. ⬜ Budgets: max tool calls, wall-clock timeout, parallel tool execution (L9)
-26. ⬜ Per-case tool-result cache (L9)
+26. ✅ Per-case tool-result cache (L9)
 27. ✅ Signed reports (Ed25519) and evidence hash chain (L11)
-28. ⬜ Standalone HTML report export
-29. ⬜ Prompt-injection red-team corpus run in CI (L11)
+28. ✅ Standalone HTML report export
+29. ✅ Prompt-injection red-team corpus run in CI (L11)
 30. ⬜ Local scene-gate second opinion; disagreement means private (L12)
 31. ⬜ Ollama vision photo mode tested and documented
 
@@ -87,21 +87,21 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 37. ✅ C2PA / content-credentials detection in images (L14)
 38. ✅ Image forensics hints: error level analysis, JPEG quantisation tables, double compression (L14)
 39. ✅ Reverse-image search hand-off links for the analyst (no scraping) (L14)
-40. ⬜ Shadow-measurement tool: analyst marks shadow and object, gets a sun-azimuth check
-41. ⬜ Offline script and language detection for captions and OCR'd signs
+40. ✅ Shadow-measurement tool: analyst marks shadow and object, gets a sun-azimuth check
+41. ✅ Offline script and language detection for captions and OCR'd signs
 42. ✅ Verification desk tab in the dashboard (L14)
 
 ### Security and operations
-43. ⬜ Dashboard auth: token sessions, CSRF, rate limiting (L13)
-44. ⬜ Analyst audit log (L13)
-45. ⬜ SQLite persistence for incidents, reports and feedback with migrations (L13)
-46. ⬜ Docker image and compose file (L15)
-47. ⬜ Alert webhooks (ntfy/Slack) for high-priority incidents, for human review (L15)
-48. ⬜ ESP32 I2S firmware and flashing guide (L15)
-49. ⬜ Federated learning prototype with trimmed-mean aggregation
-50. ⬜ GNSS interference time-series and export
-51. ⬜ Live-mode auto-investigation queue with budget (L9)
-52. ⬜ Face-blur recall: flipped-profile pass and person-region option (L12)
+43. ✅ Dashboard auth: token sessions, CSRF, rate limiting (L13)
+44. ✅ Analyst audit log (L13)
+45. ✅ SQLite persistence for incidents, reports and feedback with migrations (L13)
+46. ✅ Docker image and compose file (L15)
+47. ✅ Alert webhooks (ntfy/Slack) for high-priority incidents, for human review (L15)
+48. ✅ ESP32 I2S firmware and flashing guide (L15)
+49. ✅ Federated learning prototype with trimmed-mean aggregation
+50. ✅ GNSS interference time-series and export
+51. ✅ Live-mode auto-investigation queue with budget (L9)
+52. ✅ Face-blur recall: flipped-profile pass and person-region option (L12)
 
 ### Extras (beyond the 52 plans)
 53. ✅ Honest brain naming: reports never claim a model that did not answer

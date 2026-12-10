@@ -92,14 +92,23 @@ evaluation.md, "Ablation").
 
 | # | extension | status |
 |---|---|---|
-| 1 | TDOA mesh | solver implemented and tested (`fusion/tdoa.py`). Needs ms-level sync and onset-timed events from nodes |
+| 1 | TDOA mesh | onset-timed events fused into fixes with 95% ellipses (`fusion/tdoa_fusion.py`, 3-D solve with a height prior), drawn on the map and exported. Synthetic 250 m GPS-timed mesh: median error 0.6-2.4 m, 95-100% of truths inside the ellipse (`skywatch tdoa-demo`). Real nodes still need GPS-PPS onset timing |
 | 2 | GNSS spoofing/jamming monitor | **shipped**: kinematic plausibility, integrity map, agent tool, dashboard tab, benchmarked |
 | 3 | Non-cooperative object awareness | core of the triage flow (unknown = aircraft-like, no ADS-B) |
 | 4 | Digital twin / synthetic data | feature-level generator with ground truth. PX4/Gazebo and audio mixing not built |
-| 5 | Self-calibration | implemented with a significance test |
+| 5 | Self-calibration | per-session significance test, plus a persistent per-node Bayesian clock belief for live nodes (`fusion/clock_prior.py`): over 14 synthetic 30-min sessions mean clock error 2.09 s per-session vs 1.37 s with priors (`skywatch clock-study`) |
 | 6 | Explainable reports | timeline, evidence table, hypotheses ruled out, open questions, source log |
-| 7 | Federated learning | not built (threat model notes poisoning risk) |
-| 8 | Cross-modal verification | geometry check implemented and tested (`fusion/crossmodal.py`) |
+| 7 | Federated learning | prototype (`perception/federated.py`): nodes train the shared linear probe locally and send only weights; coordinate-wise trimmed mean. Synthetic: one weight-scaling attacker takes FedAvg to 0% accuracy, trimmed mean stays at 100% (`skywatch federated-demo`). No secure aggregation or differential privacy |
+| 8 | Cross-modal verification | wired end to end (`perception/vision_link.py`): a node keyframe is gated, run through RF-DETR (airborne classes only), and checked against the matched aircraft's bearing and range using `<data_dir>/cameras.json`; mismatches are noted on the event, results at `/api/vision`. Keyframes are dropped after processing |
+
+## Negative results worth keeping
+
+- **Joint multi-node likelihood (#9, `fusion/joint.py`).** Crediting a candidate track with corroboration from
+  other nodes (capped, positive-only log Bayes factors for the same pass) made matching worse at every weight on
+  the dev seeds (track F1 0.839 at w=0, 0.824 at 0.25, 0.783 at 0.5): a busy track heard confidently at one node
+  gains credit at every node, also for the wrong peak there. Dev tuning picks w=0, so it ships off; the code stays
+  for real multi-node data, where per-node timing noise may differ. A better joint model would score the relative
+  arrival times between nodes, not the presence of the track.
 
 ## Extension points
 

@@ -28,8 +28,8 @@
   main { display: grid; grid-template-columns: 1fr 440px; height: calc(100% - 48px - 64px); }
   #map { height: 100%; background: #0a0e13; }
   aside { border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
-  nav { display: flex; border-bottom: 1px solid var(--line); }
-  nav button { flex: 1; background: none; border: 0; color: var(--dim); padding: 11px 0; font: inherit; cursor: pointer;
+  nav { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+  nav button { flex: 1 0 auto; background: none; border: 0; color: var(--dim); padding: 9px 10px; font: inherit; cursor: pointer; white-space: nowrap;
     border-bottom: 2px solid transparent; }
   nav button.on { color: var(--text); border-bottom-color: var(--accent); }
   nav button:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -40,10 +40,11 @@
   footer input[type=range] { flex: 1; accent-color: var(--accent); }
   .clock { font: 13px var(--mono); min-width: 190px; }
   .dark-tiles { filter: invert(1) hue-rotate(180deg) brightness(.78) contrast(.92) saturate(.35); }
-  select, button.btn, input[type=number], input.text, textarea { background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+  a.btn { display: inline-block; text-decoration: none; }
+  select, button.btn, a.btn, input[type=number], input.text, textarea { background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
     border-radius: 4px; padding: 6px 10px; font: inherit; }
   button.btn { cursor: pointer; }
-  button.btn:hover { border-color: var(--accent); }
+  button.btn:hover, a.btn:hover { border-color: var(--accent); }
   button.btn.primary { background: #233455; border-color: #3a5487; }
   button.btn.ok { border-color: #2d6b63; } button.btn.bad { border-color: #7a3434; }
   .card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
@@ -226,8 +227,12 @@ async function loadExtensions() {
   }
 }
 
+const csrf = () => (document.cookie.match(/(?:^|; )sw_csrf=([^;]*)/) || [])[1] || "";
 async function api(path, opts) {
+  opts = opts || {};
+  if (opts.method && opts.method !== "GET") opts.headers = { ...(opts.headers || {}), "X-CSRF-Token": decodeURIComponent(csrf()) };
   const r = await fetch(path, opts);
+  if (r.status === 401) { location.href = "/login"; throw new Error("login required"); }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
 }
@@ -472,7 +477,9 @@ const PARAMS = [
   ["unknown_threshold", "Unknown threshold", 0.1, 0.95, 0.05, "p(unknown) above this flags an incident"],
   ["noise_threshold", "Noise threshold", 0.1, 0.9, 0.05, "p(aircraft) below this is treated as noise"],
   ["null_prior", "Null prior", 0.01, 3, 0.01, "rate of unidentified sources vs. an audible ADS-B track"],
-  ["temp_c", "Air temperature °C", -20, 40, 1, "sets the speed of sound (full re-run)"],
+  ["temp_c", "Air temperature °C", -20, 40, 1, "sets the speed of sound (full re-run; starts from observed weather)"],
+  ["wind_speed_mps", "Surface wind m/s", 0, 30, 0.5, "wind along each sound path (full re-run)"],
+  ["wind_from_deg", "Wind from °", 0, 359, 1, "meteorological: where the wind blows from (full re-run)"],
   ["sigma_clock_s", "Node clock σ (s)", 0.1, 10, 0.1, "full re-run"],
   ["sigma_peak_base_s", "Peak-picking σ (s)", 0.5, 15, 0.5, "full re-run"],
 ];
@@ -482,6 +489,10 @@ function renderReplay() {
   for (const [k, label, lo, hi, step, help] of PARAMS)
     h += `<div class="param"><label for="p_${k}"><span>${label}</span><span class="mono" id="v_${k}">${S.params[k]}</span></label>
       <input type="range" id="p_${k}" min="${lo}" max="${hi}" step="${step}" value="${S.params[k]}"><div class="dim">${help}</div></div>`;
+  h += `<label class="toggle"><input type="checkbox" role="switch" id="p_one_to_one" ${S.params.one_to_one ? "checked" : ""}><span class="sw" aria-hidden="true"></span>
+    <span><b>One pass, one event per node</b><br><span class="dim">fewer wrong-aircraft matches, more noise flagged unknown (instant)</span></span></label>
+    <label class="toggle"><input type="checkbox" role="switch" id="p_use_doppler" ${S.params.use_doppler ? "checked" : ""}><span class="sw" aria-hidden="true"></span>
+    <span><b>Doppler cue</b><br><span class="dim">pitch ratio vs. each track's geometry; same trade-off (full re-run)</span></span></label>`;
   h += `<div class="row"><button class="btn primary" id="apply">Re-run fusion</button><span class="dim" id="rerunMsg"></span></div>
     <h3>Suggestion from analyst feedback</h3><div id="sugg" class="dim">loading…</div>
     <h3>Calibration</h3><table><tr><th>node</th><th class="num">offset s</th><th class="num">± s</th><th class="num">passes</th></tr>
@@ -489,9 +500,12 @@ function renderReplay() {
       return `<tr><td>${esc(s.node_id)}</td><td class="num">${(+s.clock_offset_s).toFixed(2)}</td><td class="num">${c ? c.std_error_s : "–"}</td><td class="num">${c ? c.n_passes : "not enough"}</td></tr>`; }).join("")}</table>
     <p class="dim">Offsets are estimated from confident ADS-B matches and applied only when statistically significant.</p>`;
   $("#replay").innerHTML = h;
-  for (const [k] of PARAMS) $("#p_" + k).oninput = ev => $("#v_" + k).textContent = ev.target.value;
+  // only send what the analyst moved: a slider snaps an observed value (4.6 C) to its step (5 C)
+  for (const [k] of PARAMS) $("#p_" + k).oninput = ev => { ev.target.dataset.dirty = "1"; $("#v_" + k).textContent = ev.target.value; };
   $("#apply").onclick = async () => {
-    const body = Object.fromEntries(PARAMS.map(([k]) => [k, +$("#p_" + k).value]));
+    const body = Object.fromEntries(PARAMS.filter(([k]) => $("#p_" + k).dataset.dirty).map(([k]) => [k, +$("#p_" + k).value]));
+    body.one_to_one = $("#p_one_to_one").checked;
+    body.use_doppler = $("#p_use_doppler").checked;
     $("#rerunMsg").textContent = "running…";
     const r = await post("/api/fusion/rerun", body);
     $("#rerunMsg").textContent = `${r.mode} in ${r.ms} ms · ${r.counts.matched} matched, ${r.counts.unknown} unknown, ${r.counts.noise} noise`;

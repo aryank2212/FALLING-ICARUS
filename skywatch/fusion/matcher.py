@@ -23,7 +23,8 @@ from typing import Any
 
 from ..geo import angle_diff_deg
 from ..models import AIRCRAFT_CLASSES, AcousticEvent, Station, Track
-from .sound_delay import closest_approach, emission_time
+from .doppler import NULL_LOG_RATIO_RANGE, ll_ratio, min_speed, predicted_ratio
+from .sound_delay import closest_approach, effective_c, emission_time
 
 
 @dataclass
@@ -39,6 +40,16 @@ class FusionParams:
     noise_override_posterior: float = 0.97  # ...unless one track explains it this well
     max_candidate_range_m: float = 30_000.0
     sound_delay_correction: bool = True  # False only for the ablation benchmark
+    # wind along the sound path changes the delay (#7). Meteorological convention: direction the
+    # wind blows FROM. Set from observed weather with `with_weather`; 0 m/s = still air.
+    wind_speed_mps: float = 0.0
+    wind_from_deg: float = 0.0
+    # one track pass explains at most one event per node (fusion/assignment.py, #8)
+    # temperature scaling of all log-likelihoods before normalising (eval/calibration.py, #13)
+    temperature: float = 1.0
+    one_to_one: bool = False
+    joint_weight: float = 0.0            # joint multi-node likelihood (fusion/joint.py, #9); 0 = per-node
+    use_doppler: bool = False            # Doppler ratio term (fusion/doppler.py, #12); off by default, see evaluation.md            # off by default: see docs/evaluation.md for the trade-off
     # range at which each class is heard 50% of the time, and logistic scale
     audible_r50_m: dict[str, float] = field(default_factory=lambda: {
         "jet": 12_000.0, "prop": 6_000.0, "helicopter": 7_000.0, "drone": 400.0})
@@ -48,6 +59,21 @@ class FusionParams:
     @property
     def c(self) -> float:
         return 331.3 * math.sqrt(1.0 + self.temp_c / 273.15)
+
+    def c_along(self, source_bearing_deg: float | None) -> float:
+        """Speed of sound from a source at ``source_bearing_deg`` (seen from the node) to the node."""
+        return effective_c(self.temp_c, self.wind_speed_mps, self.wind_from_deg, source_bearing_deg)
+
+    def with_weather(self, wx: dict[str, Any] | None) -> "FusionParams":
+        """Copy with temperature and surface wind from a weather record (open-meteo / scenario)."""
+        if not wx:
+            return self
+        p = dataclasses.replace(self)
+        for k in ("temp_c", "wind_speed_mps", "wind_from_deg"):
+            v = wx.get(k)
+            if isinstance(v, (int, float)) and math.isfinite(v):
+                setattr(p, k, float(v))
+        return p
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -79,6 +105,8 @@ class Candidate:
     ll_bearing: float
     log_likelihood: float
     posterior: float = 0.0
+    ll_doppler: float = 0.0
+    predicted_doppler: float | None = None
 
 
 @dataclass
@@ -128,35 +156,48 @@ def score_candidate(ev: AcousticEvent, st: Station, tr: Track, p: FusionParams) 
     cpa = closest_approach(tr, st, p.c, t_min=t_obs - 400.0, t_max=t_obs + 30.0)
     if cpa is None or cpa.range_m > p.max_candidate_range_m:
         return None
-    dt = t_obs - (cpa.t_heard if p.sound_delay_correction else cpa.t_cpa)
+    c_path = p.c
+    if p.wind_speed_mps:
+        # sound from the CPA position travels along (bearing to source + 180) to the node
+        c_path = p.c_along(tr.bearing_from(cpa.t_cpa, st))
+    t_heard = cpa.t_cpa + cpa.range_m / c_path
+    dt = t_obs - (t_heard if p.sound_delay_correction else cpa.t_cpa)
     sigma_t = math.hypot(p.sigma_clock_s, p.sigma_peak_base_s + p.sigma_peak_per_km_s * cpa.range_m / 1000.0)
     ll_time = _log_norm(dt, sigma_t)
     exp_cls = tr.expected_class
     ll_range = math.log(max(audibility(cpa.range_m, exp_cls, p), 1e-6))
     ll_class = math.log(class_likelihood(ev, exp_cls))
 
-    em = emission_time(tr, st, t_obs, p.c if p.sound_delay_correction else 1e12)
+    em = emission_time(tr, st, t_obs, c_path if p.sound_delay_correction else 1e12)
     emit_pos = tr.position_at(em.t_emit) if em else None
     pred_brg = tr.bearing_from(em.t_emit, st) if em else None
     ll_bearing = 0.0
     if ev.bearing_deg is not None and pred_brg is not None:
         d = angle_diff_deg(ev.bearing_deg, pred_brg)
         ll_bearing = _log_norm(d, ev.bearing_sigma_deg)
-    ll = ll_time + ll_range + ll_class + ll_bearing
+    ll_dop, pred_dop = 0.0, None
+    if p.use_doppler and ev.doppler_ratio:
+        pred_dop = predicted_ratio(tr, st, cpa.t_cpa, c_path)
+        if pred_dop:
+            ll_dop = ll_ratio(ev.doppler_ratio, pred_dop, ev.doppler_sigma)
+    ll = ll_time + ll_range + ll_class + ll_bearing + ll_dop
     return Candidate(
         icao24=tr.icao24, callsign=tr.callsign, expected_class=exp_cls, dt_s=round(dt, 2),
         sigma_t_s=round(sigma_t, 2), cpa_range_m=round(cpa.range_m, 1),
-        sound_delay_s=round(em.delay_s, 2) if em else round(cpa.range_m / p.c, 2),
+        sound_delay_s=round(em.delay_s, 2) if em else round(cpa.range_m / c_path, 2),
         emit_lat=emit_pos[0] if emit_pos else None, emit_lon=emit_pos[1] if emit_pos else None,
         predicted_bearing_deg=round(pred_brg, 1) if pred_brg is not None else None,
         ll_time=round(ll_time, 3), ll_range=round(ll_range, 3), ll_class=round(ll_class, 3),
-        ll_bearing=round(ll_bearing, 3), log_likelihood=ll)
+        ll_bearing=round(ll_bearing, 3), log_likelihood=ll, ll_doppler=round(ll_dop, 3),
+        predicted_doppler=round(pred_dop, 4) if pred_dop else None)
 
 
 def null_log_likelihood(ev: AcousticEvent, p: FusionParams) -> float:
     ll = -math.log(p.null_time_window_s) + math.log(NULL_CLASS_LIKELIHOOD)
     if ev.bearing_deg is not None:
         ll += -math.log(360.0)
+    if p.use_doppler and ev.doppler_ratio:
+        ll += -math.log(NULL_LOG_RATIO_RANGE)
     return ll
 
 
@@ -182,8 +223,9 @@ def decide(ev: AcousticEvent, cands: list[Candidate], p: FusionParams) -> MatchR
     # audibility (already in ll_range); unidentified sources contribute at relative
     # rate null_prior. The prior is NOT split across candidates, so a crowded sky
     # does not make every event look unidentified.
-    logs = [c.log_likelihood for c in cands]
-    logs.append(math.log(p.null_prior) + null_ll)
+    temp = p.temperature if p.temperature > 0 else 1.0
+    logs = [c.log_likelihood / temp for c in cands]
+    logs.append((math.log(p.null_prior) + null_ll) / temp)
     m = max(logs)
     z = sum(math.exp(x - m) for x in logs)
     for c, lw in zip(cands, logs):
@@ -200,6 +242,8 @@ def decide(ev: AcousticEvent, cands: list[Candidate], p: FusionParams) -> MatchR
     elif p_unknown >= p.unknown_threshold or best is None:
         status, conf = "unknown", p_unknown
         notes.append("no ADS-B track explains this event well enough; queued for investigation")
+        if ev.doppler_ratio:
+            notes.append(f"Doppler ratio {ev.doppler_ratio:.3f}: source speed at least {min_speed(ev.doppler_ratio, p.c):.0f} m/s")
     else:
         status, conf = "matched", best.posterior
 

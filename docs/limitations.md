@@ -79,7 +79,7 @@ protocol in evaluation.md is how to find out by how much.
   brain only audits metadata and produces the cleaned copy.
 - The scene gate (public vs private) relies on the model's own classification. It is enforced
   thereafter, but a wrong first call is possible.
-- Face blurring uses YuNet and misses some profiles and tiny or occluded faces. Check a privacy-cleaned
+- Face blurring uses YuNet plus a mirrored pass and a 2x pass for small images; it still misses some profiles and tiny or occluded faces, and no recall number on real photos exists yet. Optional person blur (--people heads|full) needs OpenCV 4 (HOG) or the vision extra. Check a privacy-cleaned
   image before sharing it; add manual regions as needed.
 - Nominatim and Overpass are free shared services with strict rate limits; heavy use needs your own instance.
 
@@ -93,8 +93,13 @@ protocol in evaluation.md is how to find out by how much.
   not validated". Absence of provenance proves nothing, because platforms strip metadata.
 - crt.sh and the Wayback Machine are free, shared and sometimes slow or flaky. Results can be
   partial, and errors are reported per section.
+- The shadow check turns image directions into compass bearings through one reference line the
+  analyst measured on a map; an error there shifts the azimuth one-for-one. Elevation from shadow
+  length assumes overhead or rectified imagery and flat ground, so leave it blank for oblique
+  street-level photos. A match only means "not ruled out": the same shadow repeats on other dates.
 
 ## Engineering
-- No authentication on the dashboard. Bind to localhost or put it behind an auth proxy.
-- SQLite and single-process state. Fine for a few nodes, not for a city-wide mesh.
-- The ESP32 firmware and federated learning are not built yet.
+- Dashboard login is one shared token with a self-declared analyst name, not per-user accounts. Use an identity-aware
+  proxy if analysts must be individually authenticated.
+- SQLite (cases.sqlite, WAL) and a single process. Fine for a few nodes, not for a city-wide mesh.
+- The ESP32 firmware (firmware/esp32-node) has not been compiled or run on hardware in CI; only its signed-payload builder is tested (on the host). Federated learning is a prototype on synthetic stand-in clips.

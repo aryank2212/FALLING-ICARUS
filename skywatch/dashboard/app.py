@@ -12,13 +12,15 @@ Endpoints
   GET  /api/feedback/suggest  threshold suggestion from analyst labels
   POST /api/node/event        signed node event (see ingest/node_protocol.py)
 
-Bind to 127.0.0.1 by default. There is no user auth in this prototype; put it
-behind a reverse proxy with auth before exposing it (see threat model).
+Bind to 127.0.0.1 by default. Analyst login (token sessions, CSRF) is on whenever the dashboard
+is served beyond loopback; rate limiting, same-origin checks and the audit log are always on.
+See dashboard/security.py and the threat model.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from dataclasses import fields
@@ -37,9 +39,10 @@ from ..fusion.feedback import FeedbackLog, suggest_unknown_threshold
 from ..fusion.matcher import FusionParams, decide, score_event
 from ..ingest.node_protocol import NodeGateway, NodeRejected
 from ..pipeline import FusionOutput, redecide, run_fusion
+from ..storage import Store
 
 STATIC = Path(__file__).parent / "static"
-DECISION_ONLY = {"null_prior", "unknown_threshold", "noise_threshold", "noise_override_posterior"}
+DECISION_ONLY = {"null_prior", "unknown_threshold", "noise_threshold", "noise_override_posterior", "one_to_one", "temperature", "joint_weight"}
 
 
 class State:
@@ -49,12 +52,34 @@ class State:
         self.data_dir = data_dir
         (data_dir / "reports").mkdir(parents=True, exist_ok=True)
         self.feedback = FeedbackLog(data_dir / "feedback.jsonl")
+        # SQLite persistence (storage.py): live node events, incident history, report versions, feedback
+        self.store = Store(data_dir / "cases.sqlite")
+        self.store.import_legacy(data_dir)
+        self.live = getattr(world, "name", None) == "live"
+        from ..alerts import AlertConfig, Alerter
+        self.alerter = Alerter(AlertConfig.from_env(), data_dir / "alerts.jsonl")
+        if self.live:  # a restart must not lose what the phones heard
+            known = {s.node_id for s in world.stations}
+            world.stations.extend(s for s in self.store.stations() if s.node_id not in known)
+            seen = {e.event_id for e in world.events}
+            world.events.extend(e for e in self.store.events() if e.event_id not in seen)
         # per-installation Ed25519 key for signing agent reports (git-ignored data dir, 0600)
         self.signing_key = load_or_create_key(data_dir / "keys" / "report_signing.pem")
         self.public_key_b64 = public_b64(self.signing_key.public_key())
         self.lock = threading.RLock()
+        self.auto: Any = None               # live auto-investigation queue (dashboard/autoinvest.py)
+        self.vision: dict[str, Any] = {}   # event_id -> keyframe result (perception/vision_link.py)
         self.gateway = NodeGateway(stations={s.node_id: s for s in world.stations})
-        self.out: FusionOutput = run_fusion(world.stations, world.tracks, world.events, params)
+        self.weather = (getattr(world, "context", None) or {}).get("weather")
+        self.params = params.with_weather(self.weather)   # live node events are scored with it too
+        # persistent clock beliefs for real nodes; never for synthetic replays (node ids repeat across scenarios)
+        from ..fusion.clock_prior import ClockPriors
+        self.clock_priors = ClockPriors(data_dir / "calibration.json" if self.live else None)
+        self.out: FusionOutput = run_fusion(world.stations, world.tracks, world.events, params, weather=self.weather,
+                                            initial_offsets=self.clock_priors.initial_offsets())
+        if self.live and self.out.clock_evidence:
+            self.clock_priors.observe(self.out.clock_evidence)
+            self.clock_priors.save()
         self.status: dict[str, str] = {}  # incident anchor event id -> confirmed | rejected
         for e in self.feedback.entries():
             if e.get("verdict") in ("confirm", "reject"):
@@ -69,6 +94,10 @@ class State:
         o.chains = build_chains(o.results, tr, o.stations, o.params)
         for inc in o.incidents:
             inc.status = self.status.get(inc.event_ids[0], "open")
+        self.store.upsert_incidents(o.incidents)
+        self.alerter.consider(o.incidents, self.live)
+        if self.auto is not None:
+            self.auto.consider(o.incidents, self.live)
 
     def report_path(self, anchor: str, ext: str = "json") -> Path:  # ext: json | md | verdict.json
         safe = "".join(c for c in anchor if c.isalnum() or c in "-_")
@@ -88,11 +117,20 @@ def _incident(state: State, incident_id: str):
 
 
 def create_app(world: Any, params: FusionParams | None = None, data_dir: str | Path = "data/runtime",
-               brain_kind: str | None = None) -> FastAPI:
+               brain_kind: str | None = None, auth: bool | None = None) -> FastAPI:
+    """``auth``: require analyst login (token sessions + CSRF). None reads $SKYWATCH_AUTH ("1" = on).
+    Same-origin checks, rate limiting and the audit log are always on (dashboard/security.py)."""
+    from .security import Security, install
     state = State(world, params or FusionParams(), Path(data_dir))
     state.refresh_derived()
     app = FastAPI(title="SKYWATCH", docs_url="/api/docs")
     app.state.sky = state
+    if auth is None:
+        auth = os.environ.get("SKYWATCH_AUTH", "") == "1"
+    install(app, Security(state.data_dir, auth))
+    from .autoinvest import AutoConfig, AutoInvestigator
+    state.auto = AutoInvestigator(state, brain_kind, AutoConfig.from_env())
+    state.auto.consider(state.out.incidents, state.live)
 
     @app.get("/")
     def index() -> FileResponse:
@@ -127,18 +165,23 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
         body = await req.json()
         allowed = {f.name for f in fields(FusionParams)}
         with state.lock:
-            cur = state.params.to_dict()
+            cur = state.out.params.to_dict()
             # only real changes count, so resending unchanged sliders keeps the instant path
             changes = {k: v for k, v in body.items() if k in allowed and not isinstance(cur.get(k), dict)
                        and v != cur.get(k)}
-            p = FusionParams.from_dict({**state.params.to_dict(), **changes})
+            p = FusionParams.from_dict({**state.out.params.to_dict(), **changes})
             t = time.perf_counter()
             if set(changes) <= DECISION_ONLY and state.out.scored:
+                p = p.with_weather(state.weather)
                 state.out.results = redecide(state.out.scored, p)
                 state.out.params = p
                 mode = "decision-only"
             else:
-                state.out = run_fusion(state.world.stations, state.world.tracks, state.world.events, p)
+                # an analyst's temperature/wind setting overrides the observed weather from here on
+                wx = {k: changes[k] for k in ("temp_c", "wind_speed_mps", "wind_from_deg") if k in changes}
+                if wx:
+                    state.weather = {**(state.weather or {}), **wx, "source": "analyst override"}
+                state.out = run_fusion(state.world.stations, state.world.tracks, state.world.events, p, weather=state.weather)
                 mode = "full"
             state.params = p
             state.refresh_derived()
@@ -159,6 +202,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
         rep.signed_at, rep.signature = d["signed_at"], d["signature"]
         state.report_path(inc.event_ids[0]).write_text(json.dumps(d, default=str))
         state.report_path(inc.event_ids[0], "md").write_text(rep.markdown())
+        state.store.put_report(inc.event_ids[0], d, rep.markdown())
         verdict_file = state.report_path(inc.event_ids[0], "verdict.json")
         if verdict_file.exists():  # a new report starts without a verdict
             verdict_file.unlink()
@@ -204,6 +248,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
                                         "note": note, "label": str(b.get("label", ""))[:80],
                                         "p_unknown": inc.max_p_unknown, "acoustic_class": inc.acoustic_class,
                                         "params": {k: getattr(state.params, k) for k in DECISION_ONLY}})
+            state.store.add_feedback(entry)
             if verdict in ("confirm", "reject"):
                 state.status[anchor] = "confirmed" if verdict == "confirm" else "rejected"
             if note:
@@ -259,7 +304,12 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
             raise HTTPException(400, f"cannot read image: {type(e).__name__}") from e
         regions = [(r["x0"], r["y0"], r["x1"], r["y1"]) for r in (b.get("regions") or [])
                    if all(isinstance(r.get(k), (int, float)) and 0 <= r[k] <= 1 for k in ("x0", "y0", "x1", "y1"))]
-        r = privacy_clean(im, list(md.fields), regions, blur_faces=st.blur_faces_export)
+        people = str(b.get("people")) if b.get("people") in ("off", "heads", "full") else "off"
+        from ..imaging.clean import PeopleDetectorUnavailable
+        try:
+            r = privacy_clean(im, list(md.fields), regions, blur_faces=st.blur_faces_export, people=people)
+        except PeopleDetectorUnavailable as e:
+            raise HTTPException(400, str(e)) from e
         buf = io.BytesIO()
         kept = save_export(r, buf, md.raw_gps_ifd, keep_gps=not st.strip_gps_export)
         return {"image_b64": base64.b64encode(buf.getvalue()).decode(), "faces_blurred": r.faces_blurred,
@@ -438,9 +488,22 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
                 state.world.stations.append(st)
                 state.out.stations.append(st)
             state.world.events.append(ev)
+            if state.live:
+                state.store.add_event(ev, st)
             st_cal = next(s for s in state.out.stations if s.node_id == st.node_id)
             cands = score_event(ev, st_cal, state.world.tracks, state.params)
             r = decide(ev, cands, state.params)
+            if ev.image_crop_b64:   # keyframe: gated detection and cross-modal check (perception/vision_link.py)
+                from ..perception.vision_link import load_cameras, process_keyframe
+                v = process_keyframe(ev, st_cal, state.world.events, state.world.tracks,
+                                     load_cameras(state.data_dir / "cameras.json"), r.icao24, state.params.c,
+                                     detector=getattr(app.state, "vision_detector", None))
+                if v:
+                    state.vision[ev.event_id] = v
+                    cm = v.get("crossmodal")
+                    if isinstance(cm, dict) and not cm.get("consistent"):
+                        r.notes.append("camera disagrees with the matched aircraft: " + "; ".join(cm.get("reasons", [])))
+                ev.image_crop_b64 = None   # keyframes are not kept in memory or written to the database
             state.out.scored[ev.event_id] = (ev, cands)  # so decision-only replays keep live events
             state.out.results.append(r)
             state.refresh_derived()
