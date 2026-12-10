@@ -153,7 +153,10 @@ Privacy guardrails that no toggle can turn off, enforced in code:
 One input for everything: paste links to posts or pages, domains, IP addresses, captions or claims,
 and drop in photos or videos. The dashboard's **Investigate** tab (or `skywatch osint`) works out
 what each input is, runs every collector that applies in parallel, and fuses the results into one
-signed evidence board with location candidates on the map:
+signed evidence board with location candidates on the map. One **▶ RUN** button gathers everything
+and then runs the AI agent over it; a **⚙ API keys & models** panel lets you set your Claude/Gemini/
+OpenSky keys and model choices from the browser (written to `.env`, chmod 0600, secrets write-only)
+instead of editing files by hand.
 
 | input | what runs |
 |---|---|

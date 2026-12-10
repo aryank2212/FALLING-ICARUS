@@ -71,9 +71,13 @@
         <div class="row"><div class="field" style="flex:1"><label for="invShUtc">UTC time</label><input id="invShUtc" class="text" placeholder="2026-06-01T09:30:00Z"></div>
         <div class="field" style="flex:1"><label for="invShEl">Sun elevation °</label><input id="invShEl" type="number" step="any" placeholder="atan(height/shadow)"></div>
         <div class="field" style="flex:1"><label for="invShAz">Shadow azimuth °</label><input id="invShAz" type="number" step="any" placeholder="if heading known"></div></div></details>
-      <div class="row" style="margin-top:8px"><button class="btn primary" id="invGo">Collect evidence</button>
+      <div class="row" style="margin-top:10px;gap:10px;align-items:center">
+        <button class="btn primary" id="invRun" style="font-size:15px;font-weight:700;padding:9px 26px;letter-spacing:.5px">▶ RUN</button>
+        <button class="btn" id="invGo" title="gather evidence but do not run the AI agent">Collect only</button>
         <span id="invMsg" class="dim" role="status" aria-live="polite"></span></div>
+      <div class="dim" style="font-size:11px;margin-top:4px">RUN gathers everything and then runs the AI agent over it.</div>
       <div id="invBrains" class="dim" style="font-size:12px;margin-top:6px"></div>
+      <details id="invKeysWrap" style="margin:8px 0"><summary class="dim">⚙ API keys &amp; models</summary><div id="invKeys" class="dim">loading…</div></details>
       <div id="invOut"></div>
       <details style="margin-top:10px"><summary class="dim">Recent cases</summary><div id="invRecent"></div></details>`;
     const $ = s => sec.querySelector(s);
@@ -95,14 +99,53 @@
         });
       } catch (_) { /* optional */ }
     }
+    async function keys() {
+      const box = $("#invKeys");
+      try {
+        const st = await SKY.api("/api/settings/keys");
+        const field = s => {
+          const id = "k_" + s.name;
+          const status = s.set ? `<span class="tag matched">set${s.hint && s.secret ? " " + esc(s.hint) : ""}</span>` : "";
+          const unset = s.set && s.secret ? ` <a href="#" data-unset="${esc(s.name)}" style="font-size:11px">unset</a>` : "";
+          const val = (!s.secret && s.set) ? esc(s.hint) : "";
+          const ph = s.secret ? (s.set ? "leave blank to keep" : "paste key") : "";
+          return `<div class="field" style="margin:4px 0"><label for="${id}" style="font-size:12px">${esc(s.name)} ${status}${unset}<br><span class="dim">${esc(s.label)}</span></label>
+            <input id="${id}" class="text" data-key="${esc(s.name)}" data-secret="${s.secret ? 1 : 0}" ${s.secret ? 'type="password"' : 'type="text"'} value="${val}" placeholder="${ph}" autocomplete="off" spellcheck="false"></div>`;
+        };
+        box.innerHTML = `<p class="dim" style="font-size:11px">Saved to <code>${esc(st.env_file)}</code> on this machine; secrets are write-only (never shown again). ${esc(st.note || "")}</p>
+          ${st.settings.map(field).join("")}
+          <div class="row"><button class="btn primary" id="invKeysSave">Save keys</button><span id="invKeysMsg" class="dim"></span></div>`;
+        box.querySelectorAll("a[data-unset]").forEach(a => a.onclick = async ev => {
+          ev.preventDefault();
+          try { await SKY.post("/api/settings/keys", { [a.dataset.unset]: "" }); await keys(); brains(); } catch (e) { $("#invKeysMsg") && ($("#invKeysMsg").textContent = e.message); }
+        });
+        $("#invKeysSave").onclick = async () => {
+          const body = {};
+          box.querySelectorAll("input[data-key]").forEach(inp => {
+            const v = inp.value.trim();
+            if (inp.dataset.secret === "1") { if (v) body[inp.dataset.key] = v; }   // blank secret = keep
+            else body[inp.dataset.key] = v;                                         // plain: save as typed (blank clears)
+          });
+          $("#invKeysSave").disabled = true; $("#invKeysMsg").textContent = "saving…";
+          try {
+            const r = await SKY.post("/api/settings/keys", body);
+            $("#invKeysMsg").textContent = (r.warning ? "⚠ " + r.warning : "saved") + (r.updated.length ? " · " + r.updated.length + " updated" : "");
+            await keys(); brains();
+          } catch (e) { $("#invKeysMsg").textContent = "failed: " + e.message; }
+          finally { const b = $("#invKeysSave"); if (b) b.disabled = false; }
+        };
+      } catch (e) { box.textContent = "settings unavailable: " + e.message; }
+    }
+    $("#invKeysWrap").addEventListener("toggle", function () { if (this.open && $("#invKeys").textContent === "loading…") keys(); }, { once: false });
+
     brains(); recent();
 
-    $("#invGo").onclick = async () => {
+    async function doCollect() {
       const files = [...$("#invFiles").files];
       const big = files.reduce((s, f) => s + f.size, 0);
-      if (big > 110e6) { $("#invMsg").textContent = "Files are too large (110 MB at most)."; return; }
-      $("#invGo").disabled = true;
-      $("#invMsg").textContent = `Collecting evidence${files.length ? " from " + files.length + " file(s)" : ""}… (OCR, map search and lookups can take a minute)`;
+      if (big > 110e6) { $("#invMsg").textContent = "Files are too large (110 MB at most)."; return null; }
+      $("#invRun").disabled = $("#invGo").disabled = true;
+      $("#invMsg").textContent = `Gathering everything${files.length ? " from " + files.length + " file(s)" : ""}… (OCR, map search, satellites and lookups can take a minute)`;
       try {
         const body = { text: $("#invText").value, claimed_place: $("#invPlace").value, claimed_time: $("#invTime").value,
           scene: sec.querySelector("input[name=invScene]:checked").value, hide_addresses: $("#invHide").checked, deep: $("#invDeep").checked,
@@ -112,9 +155,15 @@
         if (el) body.shadow = { utc: $("#invShUtc").value.trim(), elevation_deg: +el, shadow_azimuth_deg: $("#invShAz").value.trim() ? +$("#invShAz").value : null };
         const d = await SKY.post("/api/osint/case", body);
         render(d); recent();
-        $("#invMsg").textContent = `${d.case_id}: done in ${d.timings.total} s`;
-      } catch (e) { $("#invMsg").textContent = "Failed: " + e.message; }
-      finally { $("#invGo").disabled = false; }
+        $("#invMsg").textContent = `${d.case_id}: evidence in ${d.timings.total} s`;
+        return d;
+      } catch (e) { $("#invMsg").textContent = "Failed: " + e.message; return null; }
+      finally { $("#invRun").disabled = $("#invGo").disabled = false; }
+    }
+    $("#invGo").onclick = doCollect;
+    $("#invRun").onclick = async () => {
+      const d = await doCollect();                  // gather everything, then run the agent over it
+      if (d) { const btn = $("#invAgent"); if (btn) btn.click(); }
     };
 
     function render(d) {

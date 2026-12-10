@@ -195,3 +195,28 @@ def test_brand_only_photo_is_undetermined_not_a_confident_guess(tmp_path):
     r = investigate_case(d, tmp_path / "cases" / rep.case_id, brain=brain_mod.ScriptedBrain(),
                          online=False, fetcher=None).to_dict()
     assert r["location"] is None and "undetermined" in r["classification"].lower()
+
+
+def test_settings_keys_endpoint(tmp_path, monkeypatch):
+    import os
+
+    from skywatch.dashboard.app import create_app
+    from skywatch.sim.synthetic import generate
+    envf = tmp_path / ".env"
+    monkeypatch.setenv("SKYWATCH_ENV_FILE", str(envf))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    client = TestClient(create_app(generate(seed=104), data_dir=tmp_path, brain_kind="scripted"))
+    g = client.get("/api/settings/keys").json()
+    assert any(s["name"] == "ANTHROPIC_API_KEY" and s["set"] is False for s in g["settings"]) and "brains" in g
+    r = client.post("/api/settings/keys", json={"ANTHROPIC_API_KEY": "sk-ant-abcd1234secret", "GEMINI_MODEL": "gemini-z"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["persisted"] and "sk-ant-abcd1234secret" not in json.dumps(body)       # secret never echoed
+    a = next(s for s in body["settings"] if s["name"] == "ANTHROPIC_API_KEY")
+    assert a["set"] and a["hint"].endswith("cret") and os.environ["ANTHROPIC_API_KEY"] == "sk-ant-abcd1234secret"
+    assert "ANTHROPIC_API_KEY=sk-ant-abcd1234secret" in envf.read_text() and (envf.stat().st_mode & 0o77) == 0  # 0600
+    assert client.post("/api/settings/keys", json={"PATH": "/evil"}).status_code == 400   # allowlist
+    assert client.post("/api/settings/keys", json={"ANTHROPIC_API_KEY": "with\nnewline"}).status_code == 400
+    client.post("/api/settings/keys", json={"ANTHROPIC_API_KEY": ""})                      # unset
+    assert not next(s for s in client.get("/api/settings/keys").json()["settings"] if s["name"] == "ANTHROPIC_API_KEY")["set"]
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
