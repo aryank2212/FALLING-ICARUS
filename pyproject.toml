@@ -73,3 +73,6 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "E501", "B"]
+# fixed executables (tesseract, ffmpeg/ffprobe) with argument lists, never a shell; inputs are files we wrote
+"skywatch/osint/ocr.py" = ["S603"]
+"skywatch/osint/video.py" = ["S603", "S607"]
