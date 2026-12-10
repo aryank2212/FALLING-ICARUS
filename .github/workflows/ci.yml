@@ -105,7 +105,10 @@ jobs:
         run: python -m skywatch.eval.benchmark --quick
 
   ui-smoke:
-    runs-on: ubuntu-latest
+    # Pinned: `playwright install --with-deps` apt-installs system fonts, and the ubuntu-26.04 image
+    # 20261207.23.1 has no Ubuntu archive in its apt sources, so that step fails there. Move back to
+    # ubuntu-latest once a newer 26.04 image installs Playwright's deps again.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
