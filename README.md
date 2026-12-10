@@ -193,6 +193,15 @@ skywatch osint https://x.com/someone/status/1585341984679469056 example.com "cap
 skywatch osint --file clip.mp4 --claimed-place "Kharkiv" --claimed-time 2026-03-01T10:00:00Z
 ```
 
+**Satellite overpasses** (CelesTrak elements + SGP4, adapted from [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view), MIT).
+Which Earth-imaging satellites (Sentinel, Pléiades, Planet, Gaofen…) were above a place at a time — a
+lead that open or commercial imagery of that moment may exist. Being overhead is a chance to observe,
+not proof of imaging. The case agent can check this for a photo's time and place (`satellites_overhead`):
+
+```bash
+skywatch satellites --lat 28.61 --lon 77.21 --at 2024-05-12T09:30:00Z --window 2
+```
+
 **Privacy, enforced in code.** When media is present, GPS and place search are used only if the
 scene is declared public (by the analyst, or by the agent after looking; "private" from either side
 wins and is final). Private homes become a privacy audit. Faces are blurred in every pixel a model

@@ -285,6 +285,21 @@ def links_for(ctx: ToolContext, lat: float, lon: float) -> ToolResult:
     return ToolResult({"links": map_links(lat, lon), "note": "for the human analyst to check imagery; nothing was fetched"}, "E", "local:links")
 
 
+def satellites_overhead(ctx: ToolContext, lat: float, lon: float, utc_time: str = "", min_elevation_deg: float = 20.0) -> ToolResult:
+    """Which Earth-imaging satellites were above the horizon at a place and time (a lead, not proof)."""
+    from ..osint.satellites import investigate
+    w = _w(ctx)
+    if not w.online:
+        raise RuntimeError("offline: satellite elements need CelesTrak")
+    when = dt.datetime.fromisoformat(utc_time.replace("Z", "+00:00")) if utc_time else dt.datetime.now(dt.UTC)
+    when = when if when.tzinfo else when.replace(tzinfo=dt.UTC)
+    r = investigate(lat, lon, when, group="imaging", min_elevation_deg=min_elevation_deg, fetcher=w.f,
+                    cache_dir=w.dir.parent / "_tle")
+    d = r.to_dict()
+    d["overhead"] = d["overhead"][:15]
+    return ToolResult(d, "B", "https://celestrak.org")
+
+
 def case_tools(w: CaseWorld, can_see: bool) -> Registry:
     reg = Registry()
     box = {"x0": {"type": "number", "minimum": 0, "maximum": 1}, "y0": {"type": "number", "minimum": 0, "maximum": 1},
@@ -333,6 +348,11 @@ def case_tools(w: CaseWorld, can_see: bool) -> Registry:
              obj({"target": {"type": "string"}, "kind": {"type": "string", "enum": ["url", "domain", "ip"]}}, ["target", "kind"]), lookup, "C"),
         Tool("map_links", "Imagery links (Street View, satellite, Mapillary...) for a candidate point, for the human reviewer.",
              obj({"lat": lat, "lon": lon}, ["lat", "lon"]), links_for, "E"),
+        Tool("satellites_overhead", "Which Earth-imaging satellites (Sentinel, Pleiades, Planet, Gaofen...) were above the "
+             "horizon at a place and UTC time: a lead that commercial/open satellite imagery of that moment may exist. "
+             "Being overhead is a chance to observe, not proof of imaging.",
+             obj({"lat": lat, "lon": lon, "utc_time": {"type": "string"}, "min_elevation_deg": {"type": "number", "minimum": 0, "maximum": 90}},
+                 ["lat", "lon"]), satellites_overhead, "B"),
     ]
     if w.images:
         tools[2:2] = [
@@ -369,7 +389,7 @@ props["authenticity"] = obj({"assessment": {"type": "string", "enum": ["no signs
                                                                        "likely manipulated", "declared AI-generated", "unknown"]},
                              "reasoning": {"type": "string"}, "source_ids": cite}, ["assessment", "reasoning", "source_ids"])
 EVIDENCE_TOOLS = {"evidence", "view_image", "zoom", "read_text", "describe_image", "geocode", "nearby_names", "osm_features",
-                  "reverse_area", "sun_position", "sun_band", "timezone_countries", "weather", "lookup"}
+                  "reverse_area", "sun_position", "sun_band", "timezone_countries", "weather", "lookup", "satellites_overhead"}
 
 
 def validate_case(args: dict[str, Any], graph: ClaimGraph, used: set[str], ctx: ToolContext) -> list[str]:

@@ -13,6 +13,7 @@ dependencies = [
   "pillow>=10",
   "opencv-python-headless>=4.8",
   "cryptography>=42",
+  "sgp4>=2.23",
 ]
 
 [project.optional-dependencies]
@@ -53,7 +54,7 @@ warn_unused_configs = true
 [[tool.mypy.overrides]]
 # Optional heavy backends (extras: audio, vision, provenance). They are imported lazily inside
 # functions and are not installed in CI, so there are no stubs to check those call sites against.
-module = ["torch.*", "transformers.*", "rfdetr.*", "panns_inference.*", "c2pa.*"]
+module = ["torch.*", "transformers.*", "rfdetr.*", "panns_inference.*", "c2pa.*", "sgp4.*"]
 ignore_missing_imports = true
 
 [tool.ruff]
