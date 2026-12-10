@@ -13,6 +13,7 @@ dependencies = [
   "pillow>=10",
   "opencv-python-headless>=4.8",
   "cryptography>=42",
+  "rich>=13",
 ]
 
 [project.optional-dependencies]
