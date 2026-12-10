@@ -199,7 +199,7 @@ window.SKY = {
   // wrappers, not direct references: `post` is a const defined further down (temporal dead zone)
   api: (...args) => api(...args), post: (...args) => post(...args),
   getState: () => S, reload: () => load(),
-  _state: [], _draw: [], _reportActions: [],
+  _state: [], _draw: [], _reportActions: [], _verify: [],
   addTab(id, label, render) {
     if (!/^[a-z][a-z0-9-]{1,30}$/.test(id) || document.getElementById(id)) throw new Error("bad or duplicate tab id: " + id);
     const b = document.createElement("button");
@@ -214,6 +214,7 @@ window.SKY = {
   onState(fn) { this._state.push(fn); if (S) runHooks([fn], S); },
   onDraw(fn) { this._draw.push(fn); if (S) draw(); },
   addReportAction(label, fn) { this._reportActions.push({ label: String(label), fn }); },
+  onVerifyRender(fn) { this._verify.push(fn); if ($("#verify") && $("#verify").innerHTML) runHooks([fn], { mode: vmode, pane: $("#verify") }); },
   showDialog(title, html) { $("#dlgTitle").textContent = title; $("#dlgBody").innerHTML = html; if (!dlg.open) dlg.showModal(); },
 };
 
@@ -662,6 +663,7 @@ function renderVerify() {
     const rd = new FileReader(); rd.onload = () => vfile = rd.result; rd.readAsDataURL(f); };
   $("#verify").querySelectorAll("input.text").forEach(i => i.onkeydown = e => { if (e.key === "Enter") $("#vgo").click(); });
   $("#vgo").onclick = runVerify;
+  runHooks(SKY._verify, { mode: vmode, pane: $("#verify") });
 }
 
 async function runVerify() {

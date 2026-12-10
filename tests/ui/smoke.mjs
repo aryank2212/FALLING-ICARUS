@@ -78,6 +78,10 @@ if (await page.isChecked("#vc_fetch")) await page.click("label.toggle:has(#vc_fe
 await page.click("#vgo");
 await page.waitForFunction(() => /Done in|Error/.test(document.querySelector("#vmsg").textContent), null, { timeout: 15000 });
 check((await page.textContent("#vout")).includes("brand_in_subdomain"), "verify desk link analysis (offline) works");
+await page.click("[data-vm=post]");
+check(await page.isVisible("#vagent"), "verify agent button present in Post mode (UI extension via onVerifyRender)");
+await page.click("[data-vm=link]");
+check(!(await page.$("#vagent")), "verify agent button only in Post mode");
 
 if (await page.$("nav button[data-pane=selftest]")) { // CI copies a fixture extension into static/ext
   await page.click("nav button[data-pane=selftest]");
