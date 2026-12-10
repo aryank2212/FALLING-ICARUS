@@ -3419,9 +3419,6 @@ dev = [
 provenance = [
     { name = "c2pa-python" },
 ]
-secops = [
-    { name = "rich" },
-]
 vision = [
     { name = "pillow" },
     { name = "rfdetr" },
@@ -3443,7 +3440,6 @@ requires-dist = [
     { name = "pillow", marker = "extra == 'vision'" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "rfdetr", marker = "extra == 'vision'" },
-    { name = "rich", marker = "extra == 'secops'", specifier = ">=13" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "soundfile", marker = "extra == 'audio'" },
     { name = "torch", marker = "extra == 'audio'" },
@@ -3451,7 +3447,7 @@ requires-dist = [
     { name = "transformers", marker = "extra == 'vision'" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.29" },
 ]
-provides-extras = ["audio", "vision", "provenance", "secops", "dev"]
+provides-extras = ["audio", "vision", "provenance", "dev"]
 
 [[package]]
 name = "soundfile"
