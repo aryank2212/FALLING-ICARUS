@@ -80,7 +80,7 @@ await page.waitForFunction(() => /Done in|Error/.test(document.querySelector("#v
 check((await page.textContent("#vout")).includes("brand_in_subdomain"), "verify desk link analysis (offline) works");
 
 // built-in extension tabs (static/ext/*.js): each must open; the interactive ones get a real round trip
-for (const tab of ["shadow", "language", "export", "gnss-trend"]) {
+for (const tab of ["shadow", "language", "export", "gnss-trend", "investigate"]) {
   if (!(await page.$(`nav button[data-pane=${tab}]`))) continue;
   await page.click(`nav button[data-pane=${tab}]`);
   check(await page.$eval(`#${tab}`, el => el.classList.contains("on")), `extension tab '${tab}' opens`);
@@ -100,6 +100,14 @@ for (const tab of ["shadow", "language", "export", "gnss-trend"]) {
   if (tab === "gnss-trend") {
     await page.waitForSelector("#gtChart svg", { timeout: 10000 });
     check(true, "GNSS trend chart renders");
+  }
+  if (tab === "investigate") {
+    // coordinates only: no names to geocode and no links, so the case needs no network
+    await page.fill("#invText", "smoke seen at 52.5163, 13.3777 this morning");
+    await page.click("#invGo");
+    await page.waitForSelector("#invOut #invCands", { timeout: 45000 });
+    const out = await page.textContent("#invOut");
+    check(out.includes("CASE-") && out.includes("coordinates"), "investigate tab builds a case with a location candidate");
   }
 }
 
