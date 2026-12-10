@@ -98,6 +98,29 @@ protocol in evaluation.md is how to find out by how much.
   length assumes overhead or rectified imagery and flat ground, so leave it blank for oblique
   street-level photos. A match only means "not ruled out": the same shadow repeats on other dates.
 
+## OSINT workbench
+- Without a vision model the pipeline only knows what metadata and OCR can read. A photo with no
+  GPS and no legible text gets country-level priors at best; scene understanding (architecture,
+  vegetation, road furniture, landmarks) needs Claude, Gemini or a local vision model.
+- OCR is Tesseract with classical scene-text detection. It reads clear signs (on a real Berlin
+  street-sign photo it read one of two signs correctly) but misses stylised, angled, small or
+  low-contrast text, and non-Latin scripts need the language packs in `data/tessdata`.
+- Gazetteer matches are only as good as OpenStreetMap and Nominatim's ranking. Common names
+  (chain stores, "Main Street") match in many places; candidate radii for streets are at least
+  400 m because a name does not say which segment. Pairs of names are far more specific.
+- The public Overpass servers rate-limit and fail for minutes at a time; co-occurrence then falls
+  back to gazetteer pairing, which misses names with more than ~25 matches. A self-hosted Overpass
+  (`SKYWATCH_OVERPASS_URL`) removes the limit.
+- Post metadata without login is partial by design: Instagram, Threads, Facebook and LinkedIn give
+  only the time decoded from the ID; X gives the oEmbed text and date. IDs carry the time the
+  platform assigned, which is not necessarily when the media was captured.
+- HEIC photos are not decoded (convert to JPEG first). Video GPS comes only from container tags;
+  social-media copies have none.
+- Small local models (8B) follow the method and cite sources but are overconfident and miss visual
+  details; a 1B vision helper (moondream) describes scenes coarsely. Treat their location claims as
+  leads. The coach stops loops; it does not make a small model accurate.
+- The real-world check so far is a handful of public photos and links, not a benchmark.
+
 ## Engineering
 - Dashboard login is one shared token with a self-declared analyst name, not per-user accounts. Use an identity-aware
   proxy if analysts must be individually authenticated.

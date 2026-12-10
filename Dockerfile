@@ -21,8 +21,16 @@ LABEL org.opencontainers.image.title="SKYWATCH" \
       org.opencontainers.image.licenses="MIT"
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     SKYWATCH_BRAIN=scripted SKYWATCH_DB=/data/adsb.sqlite
-# OpenCV (headless) still needs glib at runtime
+# OpenCV (headless) still needs glib at runtime. The OSINT workbench uses Tesseract for scene-text OCR
+# and ffmpeg for video; trim the language list (Debian package suffixes) or set WITH_OSINT_TOOLS=0
+# for a smaller image.
+ARG WITH_OSINT_TOOLS=1
+ARG TESSERACT_LANGS="eng deu fra hin rus ukr ara chi-sim jpn kor"
 RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0 curl \
+ && if [ "$WITH_OSINT_TOOLS" = "1" ]; then \
+      apt-get install -y --no-install-recommends ffmpeg tesseract-ocr \
+        $(for l in $TESSERACT_LANGS; do printf 'tesseract-ocr-%s ' "$l"; done); \
+    fi \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin skywatch \
  && mkdir -p /data && chown skywatch /data

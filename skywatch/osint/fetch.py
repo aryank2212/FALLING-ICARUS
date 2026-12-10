@@ -28,7 +28,9 @@ ALLOWED_PORTS = {80, 443}
 MAX_BYTES = 2_000_000
 MAX_HOPS = 10
 KEEP_HEADERS = ("content-type", "content-length", "server", "location", "last-modified", "date",
-                "strict-transport-security", "x-frame-options", "content-security-policy", "refresh")
+                "strict-transport-security", "x-frame-options", "content-security-policy", "refresh",
+                "x-powered-by", "via", "cf-ray", "x-served-by", "x-cache", "x-vercel-id", "x-nf-request-id", "x-amz-cf-id",
+                "x-generator", "x-drupal-cache", "x-shopify-stage", "x-akamai-transformed")
 
 Resolver = Callable[[str], list[str]]
 
@@ -132,18 +134,24 @@ def _pinned_url(url: str, ip: str) -> str:
 
 class SafeFetcher:
     def __init__(self, resolver: Resolver = system_resolver, transport: httpx.BaseTransport | None = None,
-                 timeout_s: float = 10.0, max_bytes: int = MAX_BYTES, max_hops: int = MAX_HOPS):
+                 timeout_s: float = 10.0, max_bytes: int = MAX_BYTES, max_hops: int = MAX_HOPS, user_agent: str = UA):
         self.resolver = resolver
         self.transport = transport
         self.timeout_s = timeout_s
         self.max_bytes = max_bytes
         self.max_hops = max_hops
+        self.user_agent = user_agent
         self.client = httpx.Client(transport=transport, timeout=timeout_s, follow_redirects=False,
-                                   headers={"User-Agent": UA, "Accept": "*/*"})
+                                   headers={"User-Agent": user_agent, "Accept": "*/*"})
 
     def with_timeout(self, timeout_s: float) -> SafeFetcher:
         """Same resolver/transport/limits, different timeout (for slow sources such as crt.sh)."""
-        return SafeFetcher(self.resolver, self.transport, timeout_s, self.max_bytes, self.max_hops)
+        return SafeFetcher(self.resolver, self.transport, timeout_s, self.max_bytes, self.max_hops, self.user_agent)
+
+    def variant(self, timeout_s: float | None = None, max_bytes: int | None = None, user_agent: str | None = None) -> SafeFetcher:
+        """Same resolver/transport (tests inject these), other limits or User-Agent."""
+        return SafeFetcher(self.resolver, self.transport, timeout_s or self.timeout_s, max_bytes or self.max_bytes,
+                           self.max_hops, user_agent or self.user_agent)
 
     def get(self, url: str, accept: str | None = None) -> FetchResult:
         t0 = time.time()
@@ -185,6 +193,9 @@ class SafeFetcher:
                         body, truncated = body[: self.max_bytes], True
                         break
                 hdrs = {k: resp.headers[k][:300] for k in KEEP_HEADERS if k in resp.headers}
+                names = [c.split("=", 1)[0].strip() for c in resp.headers.get_list("set-cookie")]
+                if names:   # cookie NAMES only (they reveal the framework); values may be session tokens
+                    hdrs["set-cookie-names"] = ",".join(n for n in names if n)[:300]
                 return FetchResult(url, current, resp.status_code, hdrs, resp.headers.get("content-type", ""),
                                    body, truncated, chain, round(time.time() - t0, 3))
             finally:

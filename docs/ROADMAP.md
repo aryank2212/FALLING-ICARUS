@@ -108,4 +108,12 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 54. ✅ Extension architecture: CLI, API and UI plugins so parallel work does not collide
 55. ✅ Browser smoke test in CI (hermetic; fails on any page or console error)
 56. ⬜ Agent verification case: the investigation agent uses the domain, link, archive and post tools
+57. ✅ OSINT workbench: one case for any mix of photos, videos, posts, links, domains, IPs and text;
+    scene-text OCR (23 languages), deep metadata, post-ID times, public post metadata, URL unfurling,
+    infrastructure intel, location fusion with map links, timeline and authenticity; an agent over the
+    evidence (Claude, Gemini, local Ollama with a vision helper and a coach, or scripted). A brand or
+    company name is treated as a weak lead, not a location, and the engine refuses to guess a place
+    without corroboration.
+58. ✅ Satellite overpasses (CelesTrak + SGP4, adapted from God's Eye View, MIT): which Earth-imaging
+    satellites were overhead at a place and time; CLI, a case-agent tool, vectorised over the catalogue.
 

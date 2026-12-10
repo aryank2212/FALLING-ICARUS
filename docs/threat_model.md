@@ -138,5 +138,20 @@ Residual risk: the scene gate depends on the model's classification. A vision mo
 private interior as public would unlock place search, so a human reviewer stays the backstop. Face
 detection misses some profiles and tiny or occluded faces, which is why privacy mode also takes manual regions.
 
+## OSINT workbench (investigate anything)
+
+| risk | mitigation (`osint/case.py`, `agent/case_agent.py`) |
+|---|---|
+| Locating a private home from uploaded media | GPS and place search run only after a **public** scene is declared (analyst, or the agent after looking). "Private" from either side wins and cannot be undone in that case. Undeclared scenes get country-level priors only. Every location tool in the agent checks the gate in code. |
+| Identifying or profiling people | Faces are blurred before any model call and in every image the API serves (raw keyframes and uploads are never served). Personal metadata (EXIF Artist/Owner/serial numbers, XMP creator, IPTC by-line, video author tags) is reported as present, never shown. Post author/handle/display-name fields are dropped. No face recognition, username enumeration, people search, phone or e-mail lookup; numbers on signs only yield a country code, offline. Share IDs that identify the sharer (igsh, si, mc_eid) are flagged so they can be stripped, never decoded. |
+| SSRF through investigated links | Every fetch uses the SSRF-safe fetcher (public IPs only, pinned connection, each redirect re-checked, size and time caps, no cookies, no JavaScript). The TLS check connects only to a vetted public IP. |
+| Abuse of free public services | Nominatim at ≤ 1 request/s with caching and an identifying User-Agent; Overpass at ≤ 1 request per 2 s, structured queries only (never raw model text), a circuit breaker after server failures; lookalike scans are opt-in and capped. |
+| Prompt injection through posts, pages, OCR'd signs or metadata | The whole evidence board is sanitised and enveloped as untrusted data; tool outputs likewise; the agent's tools are read-only. |
+| Data sent to model providers | Only face-blurred analysis copies and the evidence board go to Claude/Gemini, and only if the analyst configured a key; local Ollama keeps everything on the machine. |
+| Malformed media | Pillow's decompression-bomb guard and pixel cap; XMP packets with DTDs or entities are not parsed; ffprobe/ffmpeg and Tesseract run with argument lists (no shell) and timeouts. |
+
+Residual risk: an analyst can declare a private scene "public". The declaration is logged with the
+case (and in the audit log when login is on), the agent can still lock it, and the report is signed.
+
 ## Out of scope (acknowledged)
 - Physical tampering with nodes, supply-chain compromise of Python packages (pin and hash dependencies for deployment), compromise of the LLM provider, denial of service against public APIs.

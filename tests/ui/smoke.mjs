@@ -80,7 +80,7 @@ await page.waitForFunction(() => /Done in|Error/.test(document.querySelector("#v
 check((await page.textContent("#vout")).includes("brand_in_subdomain"), "verify desk link analysis (offline) works");
 
 // built-in extension tabs (static/ext/*.js): each must open; the interactive ones get a real round trip
-for (const tab of ["shadow", "language", "export", "gnss-trend"]) {
+for (const tab of ["shadow", "language", "export", "gnss-trend", "investigate"]) {
   if (!(await page.$(`nav button[data-pane=${tab}]`))) continue;
   await page.click(`nav button[data-pane=${tab}]`);
   check(await page.$eval(`#${tab}`, el => el.classList.contains("on")), `extension tab '${tab}' opens`);
@@ -100,6 +100,21 @@ for (const tab of ["shadow", "language", "export", "gnss-trend"]) {
   if (tab === "gnss-trend") {
     await page.waitForSelector("#gtChart svg", { timeout: 10000 });
     check(true, "GNSS trend chart renders");
+  }
+  if (tab === "investigate") {
+    // the keys & models panel loads its fields
+    await page.click("#invKeysWrap summary");
+    await page.waitForSelector('#invKeys input[data-key="ANTHROPIC_API_KEY"]', { timeout: 10000 });
+    check(true, "API keys & models panel loads");
+    // RUN gathers everything and then runs the agent in one click (scripted brain = instant)
+    await page.fill("#invText", "smoke seen at 52.5163, 13.3777 this morning");
+    await page.selectOption("#invBrain", "scripted").catch(() => {});
+    await page.click("#invRun");
+    await page.waitForSelector("#invOut #invCands", { timeout: 45000 });
+    await page.waitForFunction(() => (document.querySelector("#invAgentOut") || {}).innerText?.includes("AI agent report"), null, { timeout: 30000 });
+    const out = await page.textContent("#invOut");
+    check(out.includes("CASE-") && out.includes("coordinates") && out.includes("AI agent report"),
+      "RUN builds a case and runs the agent in one click");
   }
 }
 
