@@ -3,14 +3,18 @@
 ## Setup
 
 ```bash
-uv venv && uv pip install -e ".[dev]"
+uv sync --frozen --extra dev   # the exact versions in uv.lock, same as CI
 .venv/bin/pytest -q          # must pass
 .venv/bin/ruff check .       # must be clean
 .venv/bin/mypy               # must be clean (whole package; settings in pyproject.toml)
 skywatch demo                # end-to-end, no hardware or keys
 ```
 
-Optional extras: `.[audio]` (PANNs), `.[vision]` (RF-DETR, Grounding DINO), `.[provenance]` (C2PA validation).
+Optional extras: `.[audio]` (PANNs), `.[vision]` (RF-DETR, Grounding DINO), `.[provenance]` (C2PA validation),
+`.[secops]` (rich). With uv, add them as `--extra audio` and so on.
+
+CI installs every job with `uv sync --frozen`, so it fails if `uv.lock` is out of date. After changing
+dependencies in `pyproject.toml`, run `uv lock` and commit `uv.lock` with the change.
 
 ## Pull requests
 
