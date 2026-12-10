@@ -210,8 +210,8 @@ class ScriptedVerifyBrain(Brain):
         # the archive is a separate tool here, so compare its first capture with the claim ourselves
         ref = _iso(case.get("claimed_time")) or _iso(page.get("published_time"))
         first = _iso(tl.get("first_seen_utc"))
-        archived_earlier = bool(ref and first and (ref - first).total_seconds() > 86400)
-        if archived_earlier and src.get("archive_lookup"):
+        archived_earlier = ref is not None and first is not None and (ref - first).total_seconds() > 86400
+        if ref is not None and first is not None and archived_earlier and src.get("archive_lookup"):
             claims.append({"text": f"The URL was archived on {first.date()}, more than a day before the claimed/published "
                                    f"time {ref.date()}.", "source_ids": [src["archive_lookup"]], "confidence": 0.85})
         older = archived_earlier or bool(fids & {"claim_vs_published"})
