@@ -182,9 +182,14 @@ jobs:
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8917/api/time && break; sleep 1; done
       - name: Smoke test
         run: node tests/ui/smoke.mjs
+      - name: Live mode (simulated feed, no network)
+        run: |
+          nohup python tests/ui/live_server.py 8918 > /tmp/live.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8918/api/time && break; sleep 1; done
+          node tests/ui/live.mjs
       - name: Server log on failure
         if: failure()
-        run: tail -50 /tmp/serve.log
+        run: tail -50 /tmp/serve.log /tmp/live.log
 
   docker:
     runs-on: ubuntu-latest
