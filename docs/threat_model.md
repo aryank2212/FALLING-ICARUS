@@ -74,6 +74,12 @@ Mitigations (`agent/sanitize.py`, `agent/investigator.py`, `agent/report.py`):
 
 Residual risk: an injection that slips past the regex can still bias the model's *reasoning* within the cited evidence. The human reviewer and the visible source log are the backstop. Tests: `tests/test_agent.py::test_prompt_injection_in_tool_data_is_flagged`, `test_uncited_report_is_bounced_then_stripped`, `test_unknown_tools_and_bad_args_are_refused`.
 
+### 4a. Verification agent scope
+The verification agent (`agent/verify_case.py`) may call its tools only on the case URL and on domains reached by
+that URL's own redirect chain, enforced in code. It cannot crawl the web, follow links found in page content, or
+reach personal pages. Fetched content is untrusted data. Tools never return author or account fields, and RDAP
+personal data is redacted.
+
 ### 4b. Altering a report after the fact
 - Every logged source carries the hash of the previous one, in collection order (`agent/memory.py`,
   `agent/integrity.py`), so editing, removing or reordering evidence breaks the chain.
