@@ -36,7 +36,8 @@ if (leafletDir && existsSync(leafletDir)) {
     const file = leafletDir + rel;
     if (!rel || rel.includes("..") || !existsSync(file)) return r.continue();
     const type = rel.endsWith(".css") ? "text/css" : rel.endsWith(".js") ? "application/javascript" : "image/png";
-    return r.fulfill({ status: 200, contentType: type, body: readFileSync(file) });
+    // the page loads Leaflet with an integrity hash, which needs CORS
+    return r.fulfill({ status: 200, contentType: type, headers: { "access-control-allow-origin": "*" }, body: readFileSync(file) });
   });
 }
 
