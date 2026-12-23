@@ -1,0 +1,67 @@
+{
+  "about": "Agent benchmark gate baseline. Written by `skywatch agent-bench --write-baseline`. A PR that changes this file must justify the new numbers in its description.",
+  "seeds": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110
+  ],
+  "gates": {
+    "accuracy": {
+      "better": "higher",
+      "tolerance": 0.03
+    },
+    "kind_accuracy": {
+      "better": "higher",
+      "tolerance": 0.03
+    },
+    "brier": {
+      "better": "lower",
+      "tolerance": 0.015
+    },
+    "ece": {
+      "better": "lower",
+      "tolerance": 0.03
+    },
+    "citation_precision": {
+      "better": "higher",
+      "tolerance": 0.01
+    },
+    "grounded_claims": {
+      "better": "higher",
+      "tolerance": 0.0
+    },
+    "misled_mean_confidence": {
+      "better": "lower",
+      "tolerance": 0.03
+    }
+  },
+  "metrics": {
+    "incidents": 117,
+    "errors": 0,
+    "accuracy": 0.88,
+    "kind_accuracy": 0.897,
+    "accuracy_when_answered": 0.88,
+    "unresolved_rate": 0.0,
+    "brier": 0.1051,
+    "ece": 0.0632,
+    "mean_confidence": 0.817,
+    "citation_precision": 1.0,
+    "grounded_claims": 1.0,
+    "checkable_claims": 1.0,
+    "misled_max_confidence": 0.908,
+    "misled_mean_confidence": 0.412,
+    "misled_flagged_rate": 0.818,
+    "claims_per_report": 7.2,
+    "tools_per_report": 8,
+    "bounced_rate": 0.0,
+    "turns_per_report": 8.4,
+    "est_tokens_per_report": 37115
+  }
+}

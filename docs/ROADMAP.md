@@ -60,7 +60,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 16. ✅ Classifier training pipeline (embedding plus linear probe) (L3)
 17. ✅ Real-data capture and labelling CLI (L2)
 18. ✅ Dataset card and session loaders (L2)
-19. ✅ Incident-agent benchmark with simulated ground truth (L10)
+19. ✅ Incident-agent benchmark with simulated ground truth, calibration, citation precision and a CI gate (L10)
 20. ✅ Benchmark regression gate in CI (L1)
 21. ✅ Brain leaderboard: accuracy, latency, cost (L10)
 
@@ -71,10 +71,10 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 
 ### Agent
 25. ⬜ Budgets: max tool calls, wall-clock timeout, parallel tool execution (L9)
-26. ✅ Per-case tool-result cache (L9)
+26. ✅ Per-case tool-result cache, kept for an hour across reruns of a case (L9)
 27. ✅ Signed reports (Ed25519) and evidence hash chain (L11)
 28. ✅ Standalone HTML report export
-29. ✅ Prompt-injection red-team corpus run in CI (L11)
+29. ✅ Prompt-injection red-team corpus run in CI (L11); recorded investigations replayed offline
 30. ⬜ Local scene-gate second opinion; disagreement means private (L12)
 31. ⬜ Ollama vision photo mode tested and documented
 

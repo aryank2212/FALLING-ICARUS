@@ -226,3 +226,36 @@ jobs:
         env:
           SKYWATCH_OFFLINE: "1"
         run: skywatch redteam --e2e
+
+  agent-gate:
+    # Scripted investigator on every incident of the held-out seeds: verdicts, calibration, citations and
+    # resistance to a misled model, against skywatch/eval/agent_baseline.json. Then the recorded cases.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SKYWATCH_OFFLINE: "1"
+      SKYWATCH_BRAIN: scripted
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # compare the baseline with the base branch
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.13.14"  # pinned: a new uv release must not turn CI red on its own
+          python-version: "3.13"
+          activate-environment: true  # .venv/bin goes on PATH, so later steps call tools directly
+          enable-cache: true
+      - name: Install (exact versions from uv.lock)
+        run: uv sync --frozen
+      - name: Flag a changed baseline
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if ! git diff --quiet "origin/$BASE_REF" -- skywatch/eval/agent_baseline.json; then
+            echo "::warning title=agent baseline changed::This PR changes skywatch/eval/agent_baseline.json. Its description must justify the new numbers."
+          fi
+      - name: Agent benchmark against the baseline
+        run: skywatch agent-bench --gate --jobs 4
+      - name: Replay recorded investigations
+        run: skywatch replay-case tests/fixtures/transcripts/*.json --check
