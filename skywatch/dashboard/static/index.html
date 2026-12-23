@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SKYWATCH · unidentified event triage</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <style>
   :root {
     --bg: #0d1117; --panel: #131a22; --panel-2: #18212b; --line: #243040; --text: #d7dee7; --dim: #8593a3;
@@ -162,12 +162,13 @@
     <select id="win"><option value="300">5 min</option><option value="900" selected>15 min</option>
       <option value="3600">1 h</option><option value="1e9">all</option></select></label>
 </footer>
-<dialog id="dlg"><div class="hd"><b id="dlgTitle"></b><span class="spacer"></span><button class="btn" onclick="dlg.close()">Close</button></div>
+<dialog id="dlg"><div class="hd"><b id="dlgTitle"></b><span class="spacer"></span><button class="btn" id="dlgClose">Close</button></div>
   <div class="bd" id="dlgBody"></div></dialog>
 
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
+$("#dlgClose").onclick = () => $("#dlg").close();
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtT = t => new Date(t * 1000).toISOString().slice(11, 19) + "Z";
 const fmtP = p => (p == null ? "–" : (+p).toFixed(2));

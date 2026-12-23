@@ -43,7 +43,7 @@ flowchart LR
    It sends time (synced to the server, NTP-style), GPS and 8 band levels or class
    probabilities, signed with its key. Raw audio stays on the node.
 2. **Verify.** `NodeGateway` checks signature, timestamp window, nonce, sequence, position
-   fence and schema.
+   fence and schema. Keys can be rotated and revoked while it runs (`skywatch nodes`).
 3. **Classify.** If the node sent only band levels, the server's heuristic classifier turns
    them into class probabilities. Recordings go through PANNs when installed.
 4. **Score.** For each ADS-B track near that time, `score_candidate`:
