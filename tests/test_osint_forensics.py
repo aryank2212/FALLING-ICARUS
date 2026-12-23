@@ -83,3 +83,16 @@ def test_analyze_writes_artifacts(tmp_path):
     png = tmp_path / "a.png"
     _texture().save(png)
     assert analyze_forensics(png).jpeg_quality_estimate is None
+
+
+def test_tiny_images_give_finite_results_without_warnings(tmp_path):
+    import math
+    import warnings
+    for size in ((20, 12), (8, 8), (1, 1)):
+        p = tmp_path / f"tiny{size[0]}x{size[1]}.jpg"
+        _texture(5, (64, 64)).resize(size).save(p, "JPEG", quality=90)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)  # "mean of empty slice" would raise here
+            f = analyze_forensics(p)
+        assert all(math.isfinite(v) for v in (f.ela["mean_error"], f.noise["median_residual"]))
+        assert f.noise["block"] <= min(size)

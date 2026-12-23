@@ -146,6 +146,7 @@ skywatch domain example.com            # DNS, RDAP registration (personal data r
 skywatch link "https://bit.ly/…"       # safe redirect expansion + phishing indicators (homoglyphs, lookalikes, offsite forms)
 skywatch archive example.com --when 2015   # Wayback: closest snapshot + content-version timeline
 skywatch verify-post <public-url> --claimed-time 2026-11-30T08:00:00Z   # metadata, archive, media, consistency findings
+skywatch investigate-url <public-url> --claimed-time 2026-11-30T08:00:00Z # the AGENT verifies it: signed, cited report
 skywatch provenance photo.jpg          # C2PA content credentials, AI-generation declarations, generator traces
 skywatch forensics photo.jpg --out-dir out/   # JPEG quality, ELA and noise heatmaps (hints, not proof)
 ```
