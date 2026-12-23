@@ -91,11 +91,12 @@ More: [docs/architecture.md](docs/architecture.md).
 ```bash
 docker compose up                                  # synthetic demo on http://localhost:8000
 docker compose exec skywatch cat /data/keys/dashboard_token   # analyst login token
-SKYWATCH_LAT=52.05 SKYWATCH_LON=5.15 docker compose --profile live up skywatch-live
+SKYWATCH_LAT=52.05 SKYWATCH_LON=5.15 docker compose up skywatch-live    # your own station, on port 8001
 ```
 
 The image runs as a non-root user on a read-only filesystem with all capabilities dropped; data lives
-in a named volume. The port is published on 127.0.0.1 only: put a TLS reverse proxy in front to share it.
+in a named volume. The port is published on 127.0.0.1 only. [docs/deployment.md](docs/deployment.md) covers the
+config file, HTTPS for phones, alerts, monitoring, backups and upgrades.
 
 ## Using real data
 

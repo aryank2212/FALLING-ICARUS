@@ -1,0 +1,64 @@
+# Copy to config/skywatch.toml (or skywatch.toml where you start SKYWATCH) and change what you need.
+# Every setting is optional; the values shown commented out are the defaults. Both names are git-ignored,
+# because the file says where your station is.
+#
+# API keys, tokens and webhook URLs are refused here: put them in .env (see .env.example).
+# Check the result with `skywatch config check`; `skywatch config show` prints what is in effect and why.
+
+[station]                          # needed for `skywatch serve --live`
+# lat = 52.05
+# lon = 5.15
+# radius_km = 40                   # how far around the station aircraft are looked up
+
+[server]
+# host = "127.0.0.1"               # "0.0.0.0" to be reachable from other machines; turns on login (always set in Docker)
+# port = 8000
+# data_dir = "data/runtime"        # databases, reports and keys (always /data in Docker)
+# allowed_hosts = []               # names the dashboard is reached by when login is off, or behind a proxy that rewrites Host
+# trusted_proxies = ["127.0.0.1"]  # reverse proxies whose X-Forwarded-For and -Proto headers are believed
+
+[adsb]
+# provider = "adsb.lol"            # adsb.lol, airplanes.live or opensky
+# fallback = "airplanes.live"      # asked after 3 failed polls in a row (it then receives the same area); "none" = never
+# retention_days = 30              # delete older aircraft positions, except around incidents. Default: keep everything
+
+[live]
+# settle_s = 135                   # seconds after a sound before its decision is final
+# memory_hours = 24                # events kept in memory for the dashboard; older ones stay in the database
+
+[agent]
+# brain = "scripted"               # scripted, gemini, claude, ollama or auto; the keys go in .env
+# offline = true                   # true: the agent's tools use local data only
+# ollama_host = "http://localhost:11434"    # in Docker: http://host.docker.internal:11434
+# ollama_model = ""                # default: the best installed model
+# gemini_model = "gemini-4-hydrogen,gemini-pro-latest,gemini-3.8-flash"
+# anthropic_model = "claude-opus-5-5"
+# max_tool_calls = 40              # limits per case; when one runs out, the agent gets a last turn to submit its report
+# case_timeout_s = 600             # 0 = no limit. Unless set, the OSINT workbench gets 1800 and 200 s for slow local models
+# tool_timeout_s = 60
+# tool_workers = 8                 # read-only tools the agent asks for together run in parallel; 1 = one at a time
+# overpass_url = ""                # your own Overpass server, tried before the public ones
+
+[alerts]                           # sent only if a channel is set in .env, and only for a human to look at
+# min_priority = 0.6
+# max_per_hour = 10
+# dashboard_url = "https://skywatch.example.org"    # links in alerts
+# include_location = false         # an ntfy topic can be read by anyone who knows its name
+# allow_private = false            # true: allow a webhook on your own network
+# feed_down_minutes = 15           # also say so when aircraft data has been missing this long; 0 = never
+
+[auto_investigate]
+# enabled = false                  # investigate high-priority incidents without being asked (live mode)
+# min_priority = 0.6
+# per_hour = 6                     # cost limits
+# per_day = 40
+# max_queue = 20
+
+[log]
+# level = "info"                   # debug, info, warning or error
+# format = "text"                  # "json": one object per line, for a log collector (the default in compose.yaml)
+
+[fusion]                           # starting values; ones applied in the dashboard's Replay panel win
+# null_prior = 0.25                # any field of FusionParams in skywatch/fusion/matcher.py
+# unknown_threshold = 0.5
+# temp_c = 15.0

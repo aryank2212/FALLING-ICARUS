@@ -22,9 +22,12 @@ from collections.abc import Callable, Iterable
 from operator import attrgetter
 from typing import Any
 
+from .. import metrics
+from ..log import get_logger
 from ..models import Track, TrackPoint
 from .adsb import AdsbPoller, AdsbStore
 
+log = get_logger("adsb")
 LEG_GAP_S = 600.0            # an aircraft unseen for this long starts a new track: never interpolate across the gap
 FAILOVER_AFTER = 3           # failed polls in a row before switching provider
 RETRY_PRIMARY_S = 600.0      # while on the fallback, try the first choice again this often
@@ -98,11 +101,16 @@ class AdsbIngester:
             self.poller.provider = self.primary
             self._primary_retry_at = now + RETRY_PRIMARY_S
         provider = self.poller.provider
+        t = time.perf_counter()
         try:
             rows = self.poller.poll()
+            metrics.POLL_SECONDS.observe(time.perf_counter() - t, provider=provider)
             self.store.add(rows)
         except Exception as e:  # noqa: BLE001 - any failure is a coverage gap to record, never a reason to stop polling
             self.failures += 1
+            metrics.POLLS.inc(provider=provider, result="failed")
+            if self.failures == 1:   # the first of a row; the rest are in the poll log and the metrics
+                log.warning("poll failed", extra={"provider": provider, "error": f"{type(e).__name__}: {e}"[:200]})
             self.engine.on_poll(self.clock(), provider, None, f"{type(e).__name__}: {e}"[:200])
             if probing:
                 self.poller.provider = self.fallback
@@ -110,9 +118,12 @@ class AdsbIngester:
             if self.fallback and self.failures % FAILOVER_AFTER == 0:
                 self.poller.provider = self.primary if provider == self.fallback else self.fallback
                 self._primary_retry_at = self.clock() + RETRY_PRIMARY_S
-                print(f"[adsb] {self.failures} failed polls; switching from {provider} to {self.poller.provider}")
+                log.warning("switching provider", extra={"failed_polls": self.failures, "from": provider, "to": self.poller.provider})
             return min(MAX_BACKOFF_S, 5.0 * 2 ** min(self.failures - 1, 3))
+        if self.failures:
+            log.info("polls work again", extra={"provider": provider, "after_failures": self.failures})
         self.failures = 0
+        metrics.POLLS.inc(provider=provider, result="ok")
         self.engine.on_poll(self.clock(), provider, rows, None)
         self._maybe_prune(now)
         return 0.0
@@ -123,14 +134,15 @@ class AdsbIngester:
         self._pruned_at = now
         keep = [(i["t_first"] - 600, i["t_last"] + 600) for i in self.engine.store.live_incidents()]
         n = self.store.prune(now - self.retention_days * 86_400, keep)
-        print(f"[adsb] retention: removed {n} positions older than {self.retention_days:g} days")
+        log.info("retention: removed old positions", extra={"positions": n, "older_than_days": self.retention_days})
 
     def run(self) -> None:
         while not self._stop.is_set():
             try:
                 wait = self.step()
             except Exception as e:  # noqa: BLE001 - e.g. a full disk; keep trying
-                print(f"[adsb] {type(e).__name__}: {e}")
+                metrics.ERRORS.inc(part="adsb")
+                log.error("ingest: %s: %s", type(e).__name__, e)
                 wait = MAX_BACKOFF_S
             self._stop.wait(wait)
 

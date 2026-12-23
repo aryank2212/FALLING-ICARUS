@@ -18,16 +18,14 @@ def register(app: Any, ctx: RouteContext) -> None:
         a = alerter()
         c = a.cfg
         return {"enabled": a.enabled, "channels": c.channels, "min_priority": c.min_priority,
-                "max_per_hour": c.max_per_hour, "live_only": not c.replay, "include_location": c.include_location,
+                "max_per_hour": c.max_per_hour, "live_only": not c.replay, "include_location": c.include_location, "feed_down_minutes": c.feed_down_min,
                 "alerted_incidents": len(a.sent)}
 
     @app.post("/api/alerts/test")
     def test() -> dict[str, Any]:
         a = alerter()
         if not a.enabled:
-            raise HTTPException(400, "no alert channel configured (SKYWATCH_ALERT_NTFY / SKYWATCH_ALERT_SLACK)")
+            raise HTTPException(400, "no alert channel configured (SKYWATCH_ALERT_NTFY, _SLACK, _DISCORD or _WEBHOOK)")
         with ctx.state.lock:
             incs = list(ctx.state.out.incidents)
-        if not incs:
-            raise HTTPException(400, "no incident to build a test message from")
-        return a.send(incs[0], test=True)
+        return a.send(incs[0], test=True) if incs else a.send_test()

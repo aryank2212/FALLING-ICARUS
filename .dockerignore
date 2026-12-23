@@ -8,9 +8,13 @@
 .ruff_cache
 *.egg-info
 .env
+config
+skywatch.toml
+deploy
+docs
+firmware
 .env.*
 data
-docs/media
 node_modules
 tests
 *.sqlite

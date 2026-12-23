@@ -81,7 +81,8 @@ def load_or_create_key(path: str | Path) -> Ed25519PrivateKey:
 
 
 def default_key_path() -> Path:
-    return Path(os.environ.get("SKYWATCH_SIGNING_KEY_FILE", "data/runtime/keys/report_signing.pem"))
+    from ..config import data_dir, setting
+    return Path(setting("SKYWATCH_SIGNING_KEY_FILE", f"{data_dir()}/keys/report_signing.pem"))
 
 
 # ------------------------------------------------------------------ sign / verify

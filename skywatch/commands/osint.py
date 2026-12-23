@@ -94,6 +94,7 @@ def brains(a: argparse.Namespace) -> int:
 
 
 def register(sub) -> None:
+    from ..config import data_dir
     p = sub.add_parser("osint", help="OSINT case on anything: images, videos, posts, links, domains, IPs, captions")
     p.add_argument("inputs", nargs="*", help="URLs, domains, IP addresses and/or free text (quote it)")
     p.add_argument("--file", action="append", help="image or video file (repeatable)")
@@ -110,7 +111,7 @@ def register(sub) -> None:
     p.add_argument("--shadow-azimuth", type=float, help="direction the shadow points, degrees (needs a known camera heading)")
     p.add_argument("--agent", action="store_true", help="let the AI agent reason over the evidence and verify leads")
     p.add_argument("--brain", default="auto", choices=["auto", "claude", "gemini", "ollama", "scripted"])
-    p.add_argument("--out", default="data/runtime/cases")
+    p.add_argument("--out", default=f"{data_dir()}/cases")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=run)
     b = sub.add_parser("brains", help="which reasoning models (Claude, Gemini, Ollama) are usable here")

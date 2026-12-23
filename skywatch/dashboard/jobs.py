@@ -17,6 +17,11 @@ import threading
 import time
 from typing import Any
 
+from .. import metrics
+from ..log import get_logger
+
+log = get_logger("jobs")
+
 
 class InvestigationJobs:
     def __init__(self, state: Any, brain_kind: str | None):
@@ -42,7 +47,8 @@ class InvestigationJobs:
             try:
                 self.run(job_id)
             except Exception as e:  # noqa: BLE001 - keep the worker alive
-                print(f"[jobs] job {job_id}: {type(e).__name__}: {e}")
+                metrics.ERRORS.inc(part="jobs")
+                log.exception("job worker error", extra={"job_id": job_id, "error": type(e).__name__})
 
     def submit(self, inc: Any, source: str = "analyst") -> int:
         job_id, new = self.state.store.add_job(inc.event_ids[0], inc.incident_id, source, self.state.live)
@@ -70,12 +76,20 @@ class InvestigationJobs:
                 return None
             job = store.job(job_id)
             assert job is not None
+            t = time.perf_counter()
+            about = {"job_id": job_id, "incident_id": job["incident_id"], "source": job["source"]}
             try:
                 d = self._investigate(job)
             except Exception as e:  # noqa: BLE001 - whatever a brain or a tool raises ends up on the job
+                metrics.JOBS.inc(source=job["source"], result="failed")
+                log.warning("investigation failed", extra={**about, "error": f"{type(e).__name__}: {e}"[:300]})
                 store.finish_job(job_id, f"{type(e).__name__}: {e}"[:500])
                 return None
             store.finish_job(job_id)
+            seconds = time.perf_counter() - t
+            metrics.JOBS.inc(source=job["source"], result="done")
+            metrics.JOB_SECONDS.observe(seconds)
+            log.info("investigation finished", extra={**about, "seconds": round(seconds, 2)})
             return d
         finally:
             done.set()

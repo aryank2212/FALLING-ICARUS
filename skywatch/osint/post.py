@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urljoin, urlsplit
 
+from ..config import data_dir
 from ..imaging.core import load
 from .archive import archive_report
 from .fetch import FetchBlocked, SafeFetcher
@@ -221,7 +222,7 @@ def verify_post(url: str, media_files: Sequence[str | Path] | None = None, claim
                 claimed_place: str | None = None, f: SafeFetcher | None = None, out_dir: str | Path | None = None,
                 with_archive: bool = True) -> PostReport:
     f = f or SafeFetcher()
-    out = Path(out_dir or "data/runtime/verify") / hashlib.sha256(url.encode()).hexdigest()[:12]
+    out = Path(out_dir or f"{data_dir()}/verify") / hashlib.sha256(url.encode()).hexdigest()[:12]
     out.mkdir(parents=True, exist_ok=True)
     rep = PostReport(url=url[:2000], claimed_time=claimed_time, claimed_place=(claimed_place or "")[:200] or None)
     errs = (LookupError, FetchBlocked, ValueError, KeyError, OSError)

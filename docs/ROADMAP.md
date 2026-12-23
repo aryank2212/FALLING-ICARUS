@@ -118,4 +118,5 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
     satellites were overhead at a place and time; CLI, a case-agent tool, vectorised over the catalogue.
 59. ✅ Read-only demo that replays a session for people without hardware (`skywatch demo --read-only`)
 60. ✅ Node health: a node that misses aircraft it should have heard is reported as not responding
-
+61. ✅ Deployment: config file, health checks, Prometheus metrics, JSON logs, HTTPS service, backup and restore,
+    release workflow (docs/deployment.md)

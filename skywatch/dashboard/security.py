@@ -52,14 +52,16 @@ from urllib.parse import urlsplit
 
 # What a read-only demo answers (`--read-only`). Everything else is refused, so a new route stays closed until it is
 # listed here. The audit log, settings, uploads and case files are left out on purpose.
-READ_ONLY_PATHS = {"/", "/login", "/healthz", "/api/time", "/api/version", "/api/state", "/api/ui/extensions", "/api/auth/session",
+READ_ONLY_PATHS = {"/", "/login", "/healthz", "/readyz", "/api/time", "/api/version", "/api/state", "/api/ui/extensions", "/api/auth/session",
                    "/api/feedback/suggest", "/api/nodes/health", "/api/export.geojson", "/api/export.kml",
                    "/api/gnss/timeseries", "/api/gnss/timeseries.csv"}
 READ_ONLY_PREFIXES = ("/static/", "/api/reports/")
 READ_ONLY_POSTS = {"/api/fusion/rerun", "/api/auth/login", "/api/auth/logout"}   # a rerun is only a preview there
 GENESIS = "0" * 64
 SESSION_TTL_S = 12 * 3600
-PUBLIC_PATHS = {"/login", "/api/auth/login", "/api/auth/session", "/api/time", "/node", "/api/node/event"}
+PUBLIC_PATHS = {"/login", "/api/auth/login", "/api/auth/session", "/api/time", "/node", "/api/node/event",
+                "/healthz", "/readyz", "/metrics"}   # /metrics checks its own token (routes/ops.py)
+PROBES = {"/healthz", "/readyz"}
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 AUDITED_READS = ("/api/reports/", "/api/export", "/api/audit", "/api/photo/artifact/", "/api/osint/artifact/", "/api/osint/case/",
                  "/api/gnss/timeseries")
@@ -459,6 +461,8 @@ def install(app: Any, sec: Security) -> None:
                 sec.audit.append(actor=actor, ip=client, method=method, path=path, status=status, detail=detail)
             return JSONResponse({"detail": detail}, status_code=status)
 
+        if path in PROBES and method in ("GET", "HEAD"):   # answers yes or no only, whatever name or address asks
+            return await call_next(request)
         limiter = sec.login if path == "/api/auth/login" else sec.nodes if path == "/api/node/event" else sec.general
         ok, wait = limiter.allow(client_key(client))
         if ok and method in UNSAFE and path.startswith(EXPENSIVE):

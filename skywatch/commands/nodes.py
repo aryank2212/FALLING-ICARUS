@@ -40,13 +40,14 @@ def run(a: argparse.Namespace) -> int:
 
 
 def register(sub) -> None:
+    from ..config import data_dir
     p = sub.add_parser("nodes", help="add sensor nodes, rotate or revoke their keys")
     act = p.add_subparsers(dest="action", required=True)
     for name, text in (("list", "show managed nodes (never prints keys)"), ("add", "register a node and create its key"),
                        ("rotate", "give a node a new key; the old one works for a grace period"),
                        ("revoke", "refuse a node from now on")):
         q = act.add_parser(name, help=text)
-        q.add_argument("--data-dir", default="data/runtime")
+        q.add_argument("--data-dir", default=data_dir())
         if name != "list":
             q.add_argument("node")
         if name in ("add", "rotate"):

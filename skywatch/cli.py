@@ -21,19 +21,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-DATA_DIR = "data/runtime"
-
-
-def _load_dotenv(path: str = ".env") -> None:
-    """Minimal .env loader (secrets stay in env vars; .env is git-ignored)."""
-    p = Path(path)
-    if not p.exists():
-        return
-    for line in p.read_text().splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+from .config import data_dir
 
 
 def _world(args: argparse.Namespace):
@@ -46,13 +34,15 @@ def _world(args: argparse.Namespace):
     return generate(seed=getattr(args, "seed", 7))
 
 
-def _params(path: str | None):
+def _params(path: str | None, fusion: dict[str, Any] | None = None):
+    """Tuned parameters from an eval_results.json, with the [fusion] section of the config file on top. A file
+    named on the command line is used as it is."""
     from .fusion.matcher import FusionParams
     if path and Path(path).exists():
         return FusionParams.from_dict(json.loads(Path(path).read_text()).get("best_params", {}))
-    if Path("eval_results.json").exists():
-        return FusionParams.from_dict(json.loads(Path("eval_results.json").read_text()).get("best_params", {}))
-    return FusionParams()
+    tuned = Path("eval_results.json")
+    best = json.loads(tuned.read_text()).get("best_params", {}) if tuned.exists() else {}
+    return FusionParams.from_dict({**best, **(fusion or {})})
 
 
 def cmd_sim(a: argparse.Namespace) -> int:
@@ -79,56 +69,65 @@ def _read_only_defaults(a: argparse.Namespace) -> None:
 def _serve(world, a: argparse.Namespace) -> int:
     import uvicorn
 
+    from . import config, log
     from .dashboard.app import create_app
+    log.setup()
+    lg = log.get_logger("server")
+    for why in config.problems():
+        lg.warning("setting ignored or wrong: %s", why)
     loopback = a.host in ("127.0.0.1", "localhost", "::1")
     auth = (not loopback or a.auth) and not a.no_auth
     if a.read_only and not a.auth and _is_synthetic(world):
         auth = False   # made for anyone to look at, and there is nothing to change
     elif a.read_only and not loopback:
-        print("NOTE: this recording shows where its sensor nodes are" + (
-            "; login stays on (--no-auth opens it to everyone)" if auth else ", and anyone who can reach this port can see it"))
+        lg.warning("this recording shows where its sensor nodes are%s",
+                   "; login stays on (--no-auth opens it to everyone)" if auth else ", and anyone who can reach this port can see it")
     if a.no_auth and not loopback and not a.read_only:
-        print("WARNING: --no-auth on a network address: anyone who can reach this port can act as an analyst")
-    app = create_app(world, _params(a.params), a.data_dir, a.brain, auth=auth, read_only=a.read_only)
+        lg.warning("--no-auth on a network address: anyone who can reach this port can act as an analyst")
+    app = create_app(world, _params(a.params, a.config.fusion), a.data_dir, a.brain, auth=auth, read_only=a.read_only)
     if auth:
         from .dashboard.security import load_or_create_token
         src = "$SKYWATCH_DASHBOARD_TOKEN" if os.environ.get("SKYWATCH_DASHBOARD_TOKEN") else f"{a.data_dir}/keys/dashboard_token"
         load_or_create_token(Path(a.data_dir))
-        print(f"analyst login required; token in {src}")
+        lg.info("analyst login required; token in %s", src)
     if getattr(a, "live", False):
         engine = app.state.sky.engine
         if engine.params_version is not None:
             if a.params:   # asked for on the command line: that wins over what was applied in the dashboard
                 engine.set_params(_params(a.params))
                 app.state.sky.params = engine.params
-            print(f"[live] fusion parameters: version {engine.params_version} from the database")
+            lg.info("fusion parameters: version %s, set in the dashboard%s", engine.params_version,
+                    "; the [fusion] section of the config file is not used" if a.config.fusion and not a.params else "")
         _start_live_adsb(app, a)
     kw = {}
     if a.ssl_cert and a.ssl_key:
         kw = {"ssl_certfile": a.ssl_cert, "ssl_keyfile": a.ssl_key}
     scheme = "https" if kw else "http"
-    print(f"SKYWATCH dashboard: {scheme}://{a.host}:{a.port}/   phone node: {scheme}://{a.host}:{a.port}/node")
-    uvicorn.run(app, host=a.host, port=a.port, log_level="warning", **kw)
+    lg.info("SKYWATCH dashboard: %s://%s:%s/   phone node: %s://%s:%s/node", scheme, a.host, a.port, scheme, a.host, a.port)
+    uvicorn.run(app, host=a.host, port=a.port, log_level="warning", log_config=None, **kw)
+    lg.info("stopped")
     return 0
 
 
 def _start_live_adsb(app, a: argparse.Namespace) -> None:
+    from .config import setting
     from .ingest.adsb import AdsbPoller, AdsbStore
     from .ingest.live_adsb import AdsbIngester
+    from .log import get_logger
     state = app.state.sky
-    store = AdsbStore(os.environ.get("SKYWATCH_DB", "data/runtime/skywatch.sqlite"))
+    store = AdsbStore(setting("SKYWATCH_DB", Path(a.data_dir) / "skywatch.sqlite"))
     ingester = AdsbIngester(state.engine, AdsbPoller(a.lat, a.lon, a.radius_km), store)
     state.engine.attach_adsb(store)
     state.engine.start(state.live_tick)
     ingester.start()
-    print(f"[adsb] live polling {ingester.primary} around {a.lat:.3f},{a.lon:.3f} r={a.radius_km} km"
-          + (f"; {ingester.fallback} if it stops answering" if ingester.fallback else ""))
+    get_logger("adsb").info("live polling", extra={"provider": ingester.primary, "fallback": ingester.fallback or "none",
+                                                   "radius_km": a.radius_km})
 
 
 def cmd_serve(a: argparse.Namespace) -> int:
     if a.read_only:
         _read_only_defaults(a)
-    a.data_dir = a.data_dir or DATA_DIR
+    a.data_dir = a.data_dir or data_dir()
     if a.live:
         from .ingest.replay import Session
         from .models import Station
@@ -149,9 +148,9 @@ def cmd_demo(a: argparse.Namespace) -> int:
     from .sim.synthetic import generate
     if a.read_only:
         _read_only_defaults(a)
-    a.data_dir = a.data_dir or DATA_DIR
+    a.data_dir = a.data_dir or data_dir()
     sc: Any = _world(a) if a.session or a.scenario else generate(seed=a.seed)
-    p = _params(a.params)
+    p = _params(a.params, a.config.fusion)
     t = time.time()
     out = run_fusion(sc.stations, sc.tracks, sc.events, p, weather=(sc.context or {}).get("weather"))
     n = {s: sum(r.status == s for r in out.results) for s in ("matched", "unknown", "noise")}
@@ -179,7 +178,8 @@ def cmd_investigate(a: argparse.Namespace) -> int:
     from .agent.investigator import investigate_incident
     from .pipeline import run_fusion
     w = _world(a)
-    out = run_fusion(w.stations, w.tracks, w.events, _params(a.params), weather=(getattr(w, "context", None) or {}).get("weather"))
+    out = run_fusion(w.stations, w.tracks, w.events, _params(a.params, a.config.fusion),
+                     weather=(getattr(w, "context", None) or {}).get("weather"))
     if not out.incidents:
         print("no incidents")
         return 0
@@ -219,7 +219,7 @@ def cmd_eval_real(a: argparse.Namespace) -> int:
     from .ingest.replay import load_session
     from .pipeline import run_fusion
     w = load_session(a.session)
-    out = run_fusion(w.stations, w.tracks, w.events, _params(a.params), weather=(getattr(w, "context", None) or {}).get("weather"))
+    out = run_fusion(w.stations, w.tracks, w.events, _params(a.params, a.config.fusion), weather=(getattr(w, "context", None) or {}).get("weather"))
     labelled = [e for e in w.events if e.truth]
     if not labelled:
         print("no labelled events (add 'truth' to events.jsonl)")
@@ -332,14 +332,20 @@ def cmd_verify_report(a: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    _load_dotenv()
+    from . import config
+    try:
+        cfg = config.load()
+    except config.ConfigError as e:
+        print(f"skywatch: {e}", file=sys.stderr)
+        return 2
+    setting = config.setting
     ap = argparse.ArgumentParser(prog="skywatch", description="Passive airspace awareness with unidentified event triage")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def serve_opts(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--host", default="127.0.0.1")
-        p.add_argument("--port", type=int, default=8000)
-        p.add_argument("--data-dir", help=f"default: {DATA_DIR}, or a new temporary folder with --read-only")
+        p.add_argument("--host", default=setting("SKYWATCH_HOST", "127.0.0.1"))
+        p.add_argument("--port", type=int, default=setting("SKYWATCH_PORT", 8000))
+        p.add_argument("--data-dir", help=f"default: {config.data_dir()}, or a new temporary folder with --read-only")
         p.add_argument("--params", help="eval_results.json with tuned best_params (default: ./eval_results.json if present)")
         p.add_argument("--brain", help="scripted | gemini | ollama (default: $SKYWATCH_BRAIN or scripted)")
         p.add_argument("--ssl-cert")
@@ -368,9 +374,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--session")
     p.add_argument("--seed", type=int, default=7)
     p.add_argument("--live", action="store_true", help="poll live ADS-B around --lat/--lon")
-    p.add_argument("--lat", type=float)
-    p.add_argument("--lon", type=float)
-    p.add_argument("--radius-km", type=float, default=40)
+    p.add_argument("--lat", type=float, default=setting("SKYWATCH_LAT"))
+    p.add_argument("--lon", type=float, default=setting("SKYWATCH_LON"))
+    p.add_argument("--radius-km", type=float, default=setting("SKYWATCH_RADIUS_KM", 40))
     serve_opts(p)
     p.set_defaults(fn=cmd_serve)
 
@@ -477,8 +483,9 @@ def main(argv: list[str] | None = None) -> int:
     register_all(sub)  # CLI plugins: skywatch/commands/*.py
 
     a = ap.parse_args(argv)
+    a.config = cfg
     if a.cmd == "serve" and a.live and (a.lat is None or a.lon is None):
-        ap.error("--live needs --lat and --lon")
+        ap.error("--live needs a position: --lat and --lon, SKYWATCH_LAT and SKYWATCH_LON, or [station] lat and lon in skywatch.toml")
     if a.cmd == "serve" and a.live and a.read_only:
         ap.error("--read-only shows a recording; it cannot be combined with --live")
     return a.fn(a)

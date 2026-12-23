@@ -47,6 +47,7 @@ def run(a: argparse.Namespace) -> int:
 
 
 def register(sub) -> None:
+    from ..config import data_dir
     p = sub.add_parser("satellites", help="which satellites are overhead at a place and time (CelesTrak + SGP4)")
     p.add_argument("--lat", type=float, required=True)
     p.add_argument("--lon", type=float, required=True)
@@ -54,6 +55,6 @@ def register(sub) -> None:
     p.add_argument("--window", type=float, default=0.0, help="also list LEO passes within +-N hours")
     p.add_argument("--group", default="imaging", help="CelesTrak group(s), comma-separated; 'imaging' = resource,planet,spire")
     p.add_argument("--min-elev", type=float, default=20.0, help="minimum elevation in degrees")
-    p.add_argument("--cache", default="data/runtime/tle", help="TLE cache directory")
+    p.add_argument("--cache", default=f"{data_dir()}/tle", help="TLE cache directory")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=run)

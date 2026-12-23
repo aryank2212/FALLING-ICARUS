@@ -1,0 +1,24 @@
+groups:
+  - name: skywatch
+    rules:
+      - alert: SkywatchDown
+        expr: up{job="skywatch"} == 0
+        for: 5m
+        annotations: {summary: "SKYWATCH does not answer (or SKYWATCH_METRICS_TOKEN does not match)"}
+      - alert: SkywatchCheckFailing
+        expr: skywatch_check_ok == 0
+        for: 15m
+        annotations: {summary: "Readiness check {{ $labels.check }} has failed for 15 minutes"}
+      - alert: SkywatchDecisionsLate
+        expr: skywatch_decision_lag_seconds > 300
+        for: 5m
+        annotations: {summary: "Decisions are {{ $value | humanizeDuration }} behind"}
+      - alert: SkywatchAlertsUndelivered
+        expr: sum by (channel) (increase(skywatch_alerts_total{result="failed"}[1h])) > 2
+        annotations: {summary: "Alerts to {{ $labels.channel }} are failing"}
+      - alert: SkywatchServerErrors
+        expr: sum(increase(skywatch_http_request_duration_seconds_count{status=~"5..",route!~"/healthz|/readyz"}[15m])) > 5
+        annotations: {summary: "Requests are failing with server errors; see the SKYWATCH log"}
+      - alert: SkywatchNodeQuiet
+        expr: time() - skywatch_node_last_event_timestamp_seconds > 86400
+        annotations: {summary: "Node {{ $labels.node }} has sent nothing for a day: check it, or it is just quiet there"}

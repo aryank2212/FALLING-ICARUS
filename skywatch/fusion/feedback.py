@@ -9,10 +9,11 @@ should not be able to silently desensitise the system.
 
 from __future__ import annotations
 
-import json
 import time
 from pathlib import Path
 from typing import Any
+
+from ..jsonl import append_jsonl, read_jsonl
 
 MIN_LABELS = 10
 
@@ -24,14 +25,11 @@ class FeedbackLog:
 
     def add(self, entry: dict[str, Any]) -> dict[str, Any]:
         entry = {**entry, "logged_at": time.time()}
-        with open(self.path, "a") as f:
-            f.write(json.dumps(entry) + "\n")
+        append_jsonl(self.path, entry)
         return entry
 
     def entries(self) -> list[dict[str, Any]]:
-        if not self.path.exists():
-            return []
-        return [json.loads(line) for line in self.path.read_text().splitlines() if line.strip()]
+        return read_jsonl(self.path)
 
 
 def last_verdicts(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:

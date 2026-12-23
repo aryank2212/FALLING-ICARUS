@@ -24,8 +24,9 @@ def run(a: argparse.Namespace) -> int:
 
 
 def register(sub) -> None:
+    from ..config import data_dir
     p = sub.add_parser("db", help="migrate / inspect / export the case database")
-    p.add_argument("--data-dir", default="data/runtime")
+    p.add_argument("--data-dir", default=data_dir())
     p.add_argument("--import-legacy", action="store_true", help="import reports/*.json and feedback.jsonl (once)")
     p.add_argument("--export-incidents", metavar="FILE", help="write every persisted incident to a JSON file")
     p.set_defaults(fn=run)

@@ -32,6 +32,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from .jsonl import read_jsonl
+
 MIGRATIONS: list[tuple[str, list[str]]] = [
     ("initial schema", [
         """CREATE TABLE stations (node_id TEXT PRIMARY KEY, json TEXT NOT NULL, updated_at REAL NOT NULL)""",
@@ -356,12 +358,9 @@ class Store:
             md = p.with_suffix(".md")
             self.put_report(p.stem, d, md.read_text() if md.exists() else None)
             n_rep += 1
-        fb = Path(data_dir) / "feedback.jsonl"
-        if fb.exists():
-            for line in fb.read_text().splitlines():
-                if line.strip():
-                    self.add_feedback(json.loads(line))
-                    n_fb += 1
+        for entry in read_jsonl(Path(data_dir) / "feedback.jsonl"):
+            self.add_feedback(entry)
+            n_fb += 1
         self.set_meta("legacy_import", json.dumps({"at": time.time(), "reports": n_rep, "feedback": n_fb}))
         return {"reports": n_rep, "feedback": n_fb}
 
