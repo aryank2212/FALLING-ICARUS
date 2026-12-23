@@ -17,8 +17,9 @@ def test_reliability_and_ece():
 
 def test_temperature_preserves_ranking_and_softens():
     sc = generate(seed=2, duration_s=900)
-    out = run_fusion(sc.stations, sc.tracks, sc.events)
-    hot = redecide(out.scored, FusionParams(temperature=3.0))
+    # a property of the one-event-at-a-time matcher; joint association can re-rank when rivals soften
+    out = run_fusion(sc.stations, sc.tracks, sc.events, FusionParams(joint_association=False))
+    hot = redecide(out.scored, FusionParams(joint_association=False, temperature=3.0))
     for a, b in zip(out.results, hot):
         distinct = len(a.candidates) < 2 or a.candidates[0].posterior > a.candidates[1].posterior + 1e-3
         if a.candidates and b.candidates and distinct:   # 4-decimal rounding makes tiny posteriors tie
@@ -29,14 +30,22 @@ def test_temperature_preserves_ranking_and_softens():
 
 def test_fit_recovers_known_miscalibration():
     sc = [generate(seed=s, duration_s=1200) for s in (1, 2)]
-    outs = [run_fusion(s.stations, s.tracks, s.events) for s in sc]
-    t, curve = fit_temperature([o.scored for o in outs], FusionParams(), grid=[0.5, 1.0, 2.0])
+    old = FusionParams(joint_association=False)
+    outs = [run_fusion(s.stations, s.tracks, s.events, old) for s in sc]
+    t, curve = fit_temperature([o.scored for o in outs], old, grid=[0.5, 1.0, 2.0])
     assert t == 1.0 and len(curve) == 3                 # the shipped model is calibrated on its generator
     # sharpening the likelihoods 3x makes the model over-confident: calibration error goes up
-    bad = FusionParams(temperature=1 / 3)
+    bad = FusionParams(joint_association=False, temperature=1 / 3)
     s = summary([(x.events, redecide(o.scored, bad)) for x, o in zip(sc, outs)])
     s1 = summary([(x.events, o.results) for x, o in zip(sc, outs)])
     assert s["match"]["ece"] > s1["match"]["ece"]
+
+
+def test_joint_association_is_scored_too():
+    sc = generate(seed=1, duration_s=1200)
+    out = run_fusion(sc.stations, sc.tracks, sc.events)
+    t, curve = fit_temperature([out.scored], out.params, grid=[1.0, 4.0])
+    assert t == 1.0 and dict(curve)[1.0] < dict(curve)[4.0]     # flattening the evidence hurts
 
 
 def test_cli(capsys):

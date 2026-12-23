@@ -121,7 +121,7 @@ evaluation.md, "Ablation").
 | `skywatch/models.py` | Station, Track, AcousticEvent, class taxonomy, ADS-B category → class |
 | `skywatch/ingest/` | ADS-B poller/store/recorder, signed node protocol, WAV event extraction, replay sessions |
 | `skywatch/perception/` | audio classifier (PANNs / heuristic), RF-DETR, Grounding DINO, trigger gate |
-| `skywatch/fusion/` | sound delay, matcher, chaining, anomaly triage, calibration, GNSS monitor, TDOA, cross-modal, feedback |
+| `skywatch/fusion/` | sound delay, matcher, joint association, chaining, anomaly triage, calibration, GNSS monitor, TDOA, cross-modal, feedback |
 | `skywatch/pipeline.py` | runs fusion end-to-end over a whole session; `redecide` for instant replay |
 | `skywatch/live.py` | the live engine: one event at a time, final after a settle window, resumes from `storage.py` |
 | `skywatch/agent/` | Brain backends, investigation loop, tools, sanitizer, claim graph, report contract |
@@ -142,7 +142,28 @@ evaluation.md, "Ablation").
 | 7 | Federated learning | prototype (`perception/federated.py`): nodes train the shared linear probe locally and send only weights; coordinate-wise trimmed mean. Synthetic: one weight-scaling attacker takes FedAvg to 0% accuracy, trimmed mean stays at 100% (`skywatch federated-demo`). No secure aggregation or differential privacy |
 | 8 | Cross-modal verification | wired end to end (`perception/vision_link.py`): a node keyframe is gated, run through RF-DETR (airborne classes only), and checked against the matched aircraft's bearing and range using `<data_dir>/cameras.json`; mismatches are noted on the event, results at `/api/vision`. Keyframes are dropped after processing |
 
+## Joint association
+
+`fusion/association.py` explains all of a node's events together. Every event has exactly one cause: an ADS-B
+track pass, an aircraft without ADS-B, or noise. A pass causes at most one event. Belief propagation gives the
+probability of each cause. It replaced deciding each event alone, which gave one aircraft to several events and
+only cut noise on the classifier output. In live mode a new event is weighed together with the node's events of
+the last 15 minutes, so an earlier match can be revised when a better-fitting event arrives.
+An aircraft is only named when p(noise) is below `match_noise_limit` (0.2), a stricter limit than the one for asking
+a human to look (`noise_posterior`). With a single limit, faint noise on rendered audio was matched to passing aircraft.
+`FusionParams(joint_association=False)` restores the older matcher. Numbers for four kinds of sky are in
+[evaluation.md](evaluation.md).
+
 ## Negative results worth keeping
+
+- **Hungarian one-to-one assignment (#8, `fusion/assignment.py`).** It gives the fewest wrong-aircraft matches,
+  but keeps no probabilities: the event that loses its aircraft falls to "unknown", which raised noise false alarms
+  from 9% to 12%. Joint association replaced it.
+- **A perfect clock.** Giving the matcher the true clock offsets on 24 dev seeds changed track F1 by less than 0.003.
+  Loudness-peak picking dominates the timing error, so better clock estimates will not reduce wrong matches.
+- **Loudness as a range cue.** SNR raised track F1 by 0.009 at best with 6 dB of added level noise and left
+  wrong-aircraft matches almost unchanged (148 to between 141 and 144). The simulator's loudness depends on range alone, and real
+  microphones are uncalibrated, so it is not used.
 
 - **Joint multi-node likelihood (#9, `fusion/joint.py`).** Crediting a candidate track with corroboration from
   other nodes (capped, positive-only log Bayes factors for the same pass) made matching worse at every weight on

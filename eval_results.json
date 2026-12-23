@@ -1,41 +1,42 @@
 {
   "best_params": {
     "null_prior": 0.25,
-    "unknown_threshold": 0.6,
-    "noise_threshold": 0.55
+    "noise_prior": 0.35,
+    "unknown_threshold": 0.5,
+    "noise_posterior": 0.45
   },
   "test": {
     "runs": 10,
     "n_events": 1373,
     "counts": {
-      "adsb->matched": 810,
-      "adsb->noise": 45,
-      "adsb->unknown": 15,
-      "noise->matched": 23,
-      "noise->noise": 340,
-      "noise->unknown": 37,
-      "unknown->matched": 33,
-      "unknown->noise": 3,
-      "unknown->unknown": 67
+      "adsb->matched": 805,
+      "adsb->noise": 35,
+      "adsb->unknown": 30,
+      "noise->matched": 14,
+      "noise->noise": 355,
+      "noise->unknown": 31,
+      "unknown->matched": 17,
+      "unknown->noise": 7,
+      "unknown->unknown": 79
     },
     "track_matching": {
-      "precision": 0.8176,
-      "recall": 0.8138,
-      "f1": 0.8157,
-      "tp": 708,
-      "fp": 158,
-      "fn": 162
+      "precision": 0.8756,
+      "recall": 0.8414,
+      "f1": 0.8581,
+      "tp": 732,
+      "fp": 104,
+      "fn": 138
     },
     "unknown_flag": {
-      "precision": 0.563,
-      "recall": 0.6505,
-      "f1": 0.6036,
-      "tp": 67,
-      "fp": 52,
-      "fn": 36
+      "precision": 0.5643,
+      "recall": 0.767,
+      "f1": 0.6502,
+      "tp": 79,
+      "fp": 61,
+      "fn": 24
     },
-    "false_alarm_rate_noise": 0.0925,
-    "adsb_flagged_unknown_rate": 0.0172,
+    "false_alarm_rate_noise": 0.0775,
+    "adsb_flagged_unknown_rate": 0.0345,
     "class_acoustic": {
       "jet": {
         "precision": 0.9264,
@@ -76,93 +77,93 @@
     },
     "class_fused": {
       "jet": {
-        "precision": 0.9321,
-        "recall": 0.8676,
-        "f1": 0.8987,
-        "tp": 439,
-        "fp": 32,
-        "fn": 67
+        "precision": 0.9618,
+        "recall": 0.8953,
+        "f1": 0.9273,
+        "tp": 453,
+        "fp": 18,
+        "fn": 53
       },
       "prop": {
-        "precision": 0.812,
-        "recall": 0.9091,
-        "f1": 0.8578,
-        "tp": 190,
-        "fp": 44,
-        "fn": 19
+        "precision": 0.8312,
+        "recall": 0.9187,
+        "f1": 0.8727,
+        "tp": 192,
+        "fp": 39,
+        "fn": 17
       },
       "helicopter": {
-        "precision": 0.9119,
-        "recall": 0.8502,
-        "f1": 0.88,
-        "tp": 176,
+        "precision": 0.9167,
+        "recall": 0.9034,
+        "f1": 0.91,
+        "tp": 187,
         "fp": 17,
-        "fn": 31
+        "fn": 20
       },
       "drone": {
-        "precision": 0.9762,
-        "recall": 0.8039,
-        "f1": 0.8817,
-        "tp": 41,
+        "precision": 0.9783,
+        "recall": 0.8824,
+        "f1": 0.9278,
+        "tp": 45,
         "fp": 1,
-        "fn": 10
+        "fn": 6
       },
       "_accuracy": {
-        "value": 0.8695,
+        "value": 0.9013,
         "n": 973
       }
     },
     "hidden_objects": {
       "heard": 70,
-      "flagged": 55,
-      "recall": 0.7857
+      "flagged": 60,
+      "recall": 0.8571
     },
-    "fusion_latency_ms_per_event_mean": 11.42,
+    "fusion_latency_ms_per_event_mean": 5.58,
     "report_latency_ms_scripted": {
-      "mean": 50.1,
-      "max": 75.4,
+      "mean": 71.7,
+      "max": 120.5,
       "n": 30
     },
     "calibration": {
       "nodes_calibrated": 5,
-      "mean_abs_error_s": 1.346
+      "mean_abs_error_s": 1.348
     },
     "gnss_spoof_detected": "10/10",
-    "incidents": 99,
-    "multi_station_chains": 268
+    "incidents": 107,
+    "multi_station_chains": 285
   },
   "ablation_no_sound_delay": {
     "runs": 10,
     "n_events": 1373,
     "counts": {
-      "adsb->matched": 781,
-      "adsb->noise": 47,
-      "adsb->unknown": 42,
-      "noise->matched": 34,
-      "noise->noise": 340,
-      "noise->unknown": 26,
-      "unknown->matched": 45,
-      "unknown->noise": 3,
-      "unknown->unknown": 55
+      "adsb->matched": 753,
+      "adsb->noise": 42,
+      "adsb->unknown": 75,
+      "noise->matched": 38,
+      "noise->noise": 334,
+      "noise->unknown": 28,
+      "unknown->matched": 29,
+      "unknown->noise": 6,
+      "unknown->unknown": 68
     },
     "track_matching": {
-      "precision": 0.6721,
-      "recall": 0.6644,
-      "f1": 0.6682,
-      "tp": 578,
-      "fp": 282,
-      "fn": 292
+      "precision": 0.6793,
+      "recall": 0.6402,
+      "f1": 0.6592,
+      "tp": 557,
+      "fp": 263,
+      "fn": 313
     },
     "unknown_flag": {
-      "precision": 0.4472,
-      "recall": 0.534,
-      "f1": 0.4867,
-      "tp": 55,
-      "fp": 68,
-      "fn": 48
+      "precision": 0.3977,
+      "recall": 0.6602,
+      "f1": 0.4964,
+      "tp": 68,
+      "fp": 103,
+      "fn": 35
     },
-    "false_alarm_rate_noise": 0.065,
-    "adsb_flagged_unknown_rate": 0.0483,
+    "false_alarm_rate_noise": 0.07,
+    "adsb_flagged_unknown_rate": 0.0862,
     "class_acoustic": {
       "jet": {
         "precision": 0.9264,
@@ -203,88 +204,88 @@
     },
     "class_fused": {
       "jet": {
-        "precision": 0.8919,
+        "precision": 0.8996,
         "recall": 0.832,
-        "f1": 0.8609,
+        "f1": 0.8645,
         "tp": 421,
-        "fp": 51,
+        "fp": 47,
         "fn": 85
       },
       "prop": {
-        "precision": 0.7773,
-        "recall": 0.8852,
-        "f1": 0.8277,
-        "tp": 185,
-        "fp": 53,
-        "fn": 24
+        "precision": 0.7459,
+        "recall": 0.8708,
+        "f1": 0.8035,
+        "tp": 182,
+        "fp": 62,
+        "fn": 27
       },
       "helicopter": {
-        "precision": 0.8462,
-        "recall": 0.7971,
-        "f1": 0.8209,
-        "tp": 165,
-        "fp": 30,
-        "fn": 42
+        "precision": 0.845,
+        "recall": 0.8164,
+        "f1": 0.8305,
+        "tp": 169,
+        "fp": 31,
+        "fn": 38
       },
       "drone": {
-        "precision": 1.0,
-        "recall": 0.6863,
-        "f1": 0.814,
-        "tp": 35,
-        "fp": 0,
-        "fn": 16
+        "precision": 0.9524,
+        "recall": 0.7843,
+        "f1": 0.8602,
+        "tp": 40,
+        "fp": 2,
+        "fn": 11
       },
       "_accuracy": {
-        "value": 0.8284,
+        "value": 0.8345,
         "n": 973
       }
     },
     "hidden_objects": {
       "heard": 70,
-      "flagged": 49,
-      "recall": 0.7
+      "flagged": 53,
+      "recall": 0.7571
     },
-    "fusion_latency_ms_per_event_mean": 11.24,
+    "fusion_latency_ms_per_event_mean": 7.44,
     "calibration": {
-      "nodes_calibrated": 17,
-      "mean_abs_error_s": 5.315
+      "nodes_calibrated": 12,
+      "mean_abs_error_s": 6.041
     },
     "gnss_spoof_detected": "10/10",
-    "incidents": 103,
-    "multi_station_chains": 238
+    "incidents": 129,
+    "multi_station_chains": 245
   },
   "ablation_no_weather": {
     "runs": 10,
     "n_events": 1373,
     "counts": {
-      "adsb->matched": 810,
-      "adsb->noise": 45,
-      "adsb->unknown": 15,
-      "noise->matched": 23,
-      "noise->noise": 340,
-      "noise->unknown": 37,
-      "unknown->matched": 33,
-      "unknown->noise": 3,
-      "unknown->unknown": 67
+      "adsb->matched": 806,
+      "adsb->noise": 35,
+      "adsb->unknown": 29,
+      "noise->matched": 14,
+      "noise->noise": 355,
+      "noise->unknown": 31,
+      "unknown->matched": 18,
+      "unknown->noise": 7,
+      "unknown->unknown": 78
     },
     "track_matching": {
-      "precision": 0.8164,
-      "recall": 0.8126,
-      "f1": 0.8145,
-      "tp": 707,
-      "fp": 159,
-      "fn": 163
+      "precision": 0.8747,
+      "recall": 0.8425,
+      "f1": 0.8583,
+      "tp": 733,
+      "fp": 105,
+      "fn": 137
     },
     "unknown_flag": {
-      "precision": 0.563,
-      "recall": 0.6505,
-      "f1": 0.6036,
-      "tp": 67,
-      "fp": 52,
-      "fn": 36
+      "precision": 0.5652,
+      "recall": 0.7573,
+      "f1": 0.6473,
+      "tp": 78,
+      "fp": 60,
+      "fn": 25
     },
-    "false_alarm_rate_noise": 0.0925,
-    "adsb_flagged_unknown_rate": 0.0172,
+    "false_alarm_rate_noise": 0.0775,
+    "adsb_flagged_unknown_rate": 0.0333,
     "class_acoustic": {
       "jet": {
         "precision": 0.9264,
@@ -325,88 +326,358 @@
     },
     "class_fused": {
       "jet": {
-        "precision": 0.9301,
-        "recall": 0.8676,
-        "f1": 0.8978,
-        "tp": 439,
-        "fp": 33,
-        "fn": 67
+        "precision": 0.9597,
+        "recall": 0.8953,
+        "f1": 0.9264,
+        "tp": 453,
+        "fp": 19,
+        "fn": 53
       },
       "prop": {
-        "precision": 0.812,
-        "recall": 0.9091,
-        "f1": 0.8578,
-        "tp": 190,
-        "fp": 44,
-        "fn": 19
+        "precision": 0.8312,
+        "recall": 0.9187,
+        "f1": 0.8727,
+        "tp": 192,
+        "fp": 39,
+        "fn": 17
       },
       "helicopter": {
-        "precision": 0.9115,
-        "recall": 0.8454,
-        "f1": 0.8772,
-        "tp": 175,
+        "precision": 0.9163,
+        "recall": 0.8986,
+        "f1": 0.9073,
+        "tp": 186,
         "fp": 17,
-        "fn": 32
+        "fn": 21
       },
       "drone": {
-        "precision": 0.9762,
-        "recall": 0.8039,
-        "f1": 0.8817,
-        "tp": 41,
+        "precision": 0.9783,
+        "recall": 0.8824,
+        "f1": 0.9278,
+        "tp": 45,
         "fp": 1,
-        "fn": 10
+        "fn": 6
       },
       "_accuracy": {
-        "value": 0.8684,
+        "value": 0.9003,
         "n": 973
       }
     },
     "hidden_objects": {
       "heard": 70,
-      "flagged": 55,
-      "recall": 0.7857
+      "flagged": 60,
+      "recall": 0.8571
     },
-    "fusion_latency_ms_per_event_mean": 11.55,
+    "fusion_latency_ms_per_event_mean": 7.65,
     "calibration": {
-      "nodes_calibrated": 6,
-      "mean_abs_error_s": 1.299
+      "nodes_calibrated": 5,
+      "mean_abs_error_s": 1.4
     },
     "gnss_spoof_detected": "10/10",
-    "incidents": 99,
-    "multi_station_chains": 266
+    "incidents": 106,
+    "multi_station_chains": 284
   },
-  "variant_one_to_one": {
+  "joint_vs_independent": {
+    "standard": {
+      "track_f1": {
+        "old": 0.8157,
+        "new": 0.8581,
+        "new_ci": [
+          0.8309,
+          0.883
+        ],
+        "diff": 0.0424,
+        "diff_ci": [
+          0.0303,
+          0.0543
+        ]
+      },
+      "wrong_aircraft_rate": {
+        "old": 0.1172,
+        "new": 0.0839,
+        "new_ci": [
+          0.0616,
+          0.1083
+        ],
+        "diff": -0.0333,
+        "diff_ci": [
+          -0.0449,
+          -0.0204
+        ]
+      },
+      "unknown_f1": {
+        "old": 0.6036,
+        "new": 0.6502,
+        "new_ci": [
+          0.5644,
+          0.7298
+        ],
+        "diff": 0.0466,
+        "diff_ci": [
+          -0.0096,
+          0.1106
+        ]
+      },
+      "noise_false_alarm_rate": {
+        "old": 0.0925,
+        "new": 0.0775,
+        "new_ci": [
+          0.055,
+          0.1025
+        ],
+        "diff": -0.015,
+        "diff_ci": [
+          -0.04,
+          0.0125
+        ]
+      },
+      "hidden_object_recall": {
+        "old": 0.7857,
+        "new": 0.8571,
+        "new_ci": [
+          0.7955,
+          0.9111
+        ],
+        "diff": 0.0714,
+        "diff_ci": [
+          0.0,
+          0.1493
+        ]
+      }
+    },
+    "quiet": {
+      "track_f1": {
+        "old": 0.8577,
+        "new": 0.888,
+        "new_ci": [
+          0.8503,
+          0.9214
+        ],
+        "diff": 0.0303,
+        "diff_ci": [
+          -0.0003,
+          0.0659
+        ]
+      },
+      "wrong_aircraft_rate": {
+        "old": 0.0485,
+        "new": 0.0299,
+        "new_ci": [
+          0.0114,
+          0.0541
+        ],
+        "diff": -0.0187,
+        "diff_ci": [
+          -0.0462,
+          0.0039
+        ]
+      },
+      "unknown_f1": {
+        "old": 0.7194,
+        "new": 0.7608,
+        "new_ci": [
+          0.7167,
+          0.8114
+        ],
+        "diff": 0.0414,
+        "diff_ci": [
+          0.0032,
+          0.0869
+        ]
+      },
+      "noise_false_alarm_rate": {
+        "old": 0.1125,
+        "new": 0.08,
+        "new_ci": [
+          0.0575,
+          0.105
+        ],
+        "diff": -0.0325,
+        "diff_ci": [
+          -0.05,
+          -0.015
+        ]
+      },
+      "hidden_object_recall": {
+        "old": 0.9595,
+        "new": 0.9459,
+        "new_ci": [
+          0.9067,
+          0.9866
+        ],
+        "diff": -0.0136,
+        "diff_ci": [
+          -0.056,
+          0.0281
+        ]
+      }
+    },
+    "busy": {
+      "track_f1": {
+        "old": 0.7343,
+        "new": 0.7936,
+        "new_ci": [
+          0.7712,
+          0.8139
+        ],
+        "diff": 0.0593,
+        "diff_ci": [
+          0.0454,
+          0.0716
+        ]
+      },
+      "wrong_aircraft_rate": {
+        "old": 0.2063,
+        "new": 0.158,
+        "new_ci": [
+          0.1384,
+          0.1791
+        ],
+        "diff": -0.0483,
+        "diff_ci": [
+          -0.063,
+          -0.0302
+        ]
+      },
+      "unknown_f1": {
+        "old": 0.2989,
+        "new": 0.4188,
+        "new_ci": [
+          0.3639,
+          0.479
+        ],
+        "diff": 0.1199,
+        "diff_ci": [
+          0.0774,
+          0.1654
+        ]
+      },
+      "noise_false_alarm_rate": {
+        "old": 0.045,
+        "new": 0.055,
+        "new_ci": [
+          0.0375,
+          0.0725
+        ],
+        "diff": 0.01,
+        "diff_ci": [
+          -0.01,
+          0.0275
+        ]
+      },
+      "hidden_object_recall": {
+        "old": 0.3514,
+        "new": 0.6351,
+        "new_ci": [
+          0.5519,
+          0.7348
+        ],
+        "diff": 0.2837,
+        "diff_ci": [
+          0.2206,
+          0.3472
+        ]
+      }
+    },
+    "single_mic": {
+      "track_f1": {
+        "old": 0.7695,
+        "new": 0.8192,
+        "new_ci": [
+          0.7818,
+          0.8586
+        ],
+        "diff": 0.0497,
+        "diff_ci": [
+          0.0333,
+          0.0692
+        ]
+      },
+      "wrong_aircraft_rate": {
+        "old": 0.1498,
+        "new": 0.1086,
+        "new_ci": [
+          0.0843,
+          0.1291
+        ],
+        "diff": -0.0412,
+        "diff_ci": [
+          -0.0584,
+          -0.0231
+        ]
+      },
+      "unknown_f1": {
+        "old": 0.5263,
+        "new": 0.6286,
+        "new_ci": [
+          0.496,
+          0.7284
+        ],
+        "diff": 0.1023,
+        "diff_ci": [
+          -0.0095,
+          0.2198
+        ]
+      },
+      "noise_false_alarm_rate": {
+        "old": 0.0621,
+        "new": 0.0621,
+        "new_ci": [
+          0.0344,
+          0.0915
+        ],
+        "diff": 0.0,
+        "diff_ci": [
+          -0.0293,
+          0.0364
+        ]
+      },
+      "hidden_object_recall": {
+        "old": 0.5,
+        "new": 0.7333,
+        "new_ci": [
+          0.5556,
+          0.8788
+        ],
+        "diff": 0.2333,
+        "diff_ci": [
+          0.0714,
+          0.3902
+        ]
+      }
+    }
+  },
+  "variant_doppler": {
     "runs": 10,
     "n_events": 1373,
     "counts": {
-      "adsb->matched": 790,
-      "adsb->noise": 45,
-      "adsb->unknown": 35,
-      "noise->matched": 11,
-      "noise->noise": 340,
-      "noise->unknown": 49,
-      "unknown->matched": 23,
-      "unknown->noise": 3,
-      "unknown->unknown": 77
+      "adsb->matched": 804,
+      "adsb->noise": 35,
+      "adsb->unknown": 31,
+      "noise->matched": 15,
+      "noise->noise": 354,
+      "noise->unknown": 31,
+      "unknown->matched": 19,
+      "unknown->noise": 5,
+      "unknown->unknown": 79
     },
     "track_matching": {
-      "precision": 0.875,
-      "recall": 0.8287,
-      "f1": 0.8512,
-      "tp": 721,
-      "fp": 103,
-      "fn": 149
+      "precision": 0.8723,
+      "recall": 0.8402,
+      "f1": 0.856,
+      "tp": 731,
+      "fp": 107,
+      "fn": 139
     },
     "unknown_flag": {
-      "precision": 0.4783,
-      "recall": 0.7476,
-      "f1": 0.5833,
-      "tp": 77,
-      "fp": 84,
-      "fn": 26
+      "precision": 0.5603,
+      "recall": 0.767,
+      "f1": 0.6475,
+      "tp": 79,
+      "fp": 62,
+      "fn": 24
     },
-    "false_alarm_rate_noise": 0.1225,
-    "adsb_flagged_unknown_rate": 0.0402,
+    "false_alarm_rate_noise": 0.0775,
+    "adsb_flagged_unknown_rate": 0.0356,
     "class_acoustic": {
       "jet": {
         "precision": 0.9264,
@@ -447,28 +718,28 @@
     },
     "class_fused": {
       "jet": {
-        "precision": 0.9488,
-        "recall": 0.8794,
-        "f1": 0.9128,
-        "tp": 445,
-        "fp": 24,
-        "fn": 61
+        "precision": 0.9618,
+        "recall": 0.8953,
+        "f1": 0.9273,
+        "tp": 453,
+        "fp": 18,
+        "fn": 53
       },
       "prop": {
-        "precision": 0.8304,
-        "recall": 0.9139,
-        "f1": 0.8702,
-        "tp": 191,
+        "precision": 0.8297,
+        "recall": 0.9091,
+        "f1": 0.8676,
+        "tp": 190,
         "fp": 39,
-        "fn": 18
+        "fn": 19
       },
       "helicopter": {
-        "precision": 0.9286,
-        "recall": 0.8792,
-        "f1": 0.9032,
-        "tp": 182,
-        "fp": 14,
-        "fn": 25
+        "precision": 0.9179,
+        "recall": 0.9179,
+        "f1": 0.9179,
+        "tp": 190,
+        "fp": 17,
+        "fn": 17
       },
       "drone": {
         "precision": 0.9556,
@@ -479,539 +750,325 @@
         "fn": 8
       },
       "_accuracy": {
-        "value": 0.8849,
+        "value": 0.9003,
         "n": 973
       }
     },
     "hidden_objects": {
       "heard": 70,
-      "flagged": 59,
-      "recall": 0.8429
+      "flagged": 57,
+      "recall": 0.8143
     },
-    "fusion_latency_ms_per_event_mean": 11.42,
+    "fusion_latency_ms_per_event_mean": 7.6,
     "calibration": {
       "nodes_calibrated": 5,
-      "mean_abs_error_s": 1.563
+      "mean_abs_error_s": 1.348
     },
     "gnss_spoof_detected": "10/10",
-    "incidents": 126,
-    "multi_station_chains": 292
-  },
-  "variant_doppler": {
-    "runs": 10,
-    "n_events": 1373,
-    "counts": {
-      "adsb->matched": 810,
-      "adsb->noise": 45,
-      "adsb->unknown": 15,
-      "noise->matched": 18,
-      "noise->noise": 339,
-      "noise->unknown": 43,
-      "unknown->matched": 30,
-      "unknown->noise": 3,
-      "unknown->unknown": 70
-    },
-    "track_matching": {
-      "precision": 0.8263,
-      "recall": 0.8149,
-      "f1": 0.8206,
-      "tp": 709,
-      "fp": 149,
-      "fn": 161
-    },
-    "unknown_flag": {
-      "precision": 0.5469,
-      "recall": 0.6796,
-      "f1": 0.6061,
-      "tp": 70,
-      "fp": 58,
-      "fn": 33
-    },
-    "false_alarm_rate_noise": 0.1075,
-    "adsb_flagged_unknown_rate": 0.0172,
-    "class_acoustic": {
-      "jet": {
-        "precision": 0.9264,
-        "recall": 0.6719,
-        "f1": 0.7789,
-        "tp": 340,
-        "fp": 27,
-        "fn": 166
-      },
-      "prop": {
-        "precision": 0.5893,
-        "recall": 0.7895,
-        "f1": 0.6748,
-        "tp": 165,
-        "fp": 115,
-        "fn": 44
-      },
-      "helicopter": {
-        "precision": 0.7682,
-        "recall": 0.8647,
-        "f1": 0.8136,
-        "tp": 179,
-        "fp": 54,
-        "fn": 28
-      },
-      "drone": {
-        "precision": 0.8421,
-        "recall": 0.9412,
-        "f1": 0.8889,
-        "tp": 48,
-        "fp": 9,
-        "fn": 3
-      },
-      "_accuracy": {
-        "value": 0.7523,
-        "n": 973
-      }
-    },
-    "class_fused": {
-      "jet": {
-        "precision": 0.934,
-        "recall": 0.8676,
-        "f1": 0.8996,
-        "tp": 439,
-        "fp": 31,
-        "fn": 67
-      },
-      "prop": {
-        "precision": 0.819,
-        "recall": 0.9091,
-        "f1": 0.8617,
-        "tp": 190,
-        "fp": 42,
-        "fn": 19
-      },
-      "helicopter": {
-        "precision": 0.9086,
-        "recall": 0.8647,
-        "f1": 0.8861,
-        "tp": 179,
-        "fp": 18,
-        "fn": 28
-      },
-      "drone": {
-        "precision": 0.9756,
-        "recall": 0.7843,
-        "f1": 0.8696,
-        "tp": 40,
-        "fp": 1,
-        "fn": 11
-      },
-      "_accuracy": {
-        "value": 0.8715,
-        "n": 973
-      }
-    },
-    "hidden_objects": {
-      "heard": 70,
-      "flagged": 55,
-      "recall": 0.7857
-    },
-    "fusion_latency_ms_per_event_mean": 11.61,
-    "calibration": {
-      "nodes_calibrated": 5,
-      "mean_abs_error_s": 1.346
-    },
-    "gnss_spoof_detected": "10/10",
-    "incidents": 103,
-    "multi_station_chains": 271
+    "incidents": 106,
+    "multi_station_chains": 286
   },
   "calibration": {
-    "temperature": 1.0,
-    "nll_at_1": 0.5059370761089649,
-    "nll_at_best": 0.5059370761089649,
+    "temperature": 0.8409,
+    "nll_at_1": 0.43463166459663183,
+    "nll_at_best": 0.4237156856318712,
     "test": {
       "match": {
         "n": 973,
-        "ece": 0.0349,
-        "brier": 0.106,
+        "ece": 0.0492,
+        "brier": 0.085,
         "bins": [
           {
             "lo": 0.0,
             "hi": 0.1,
-            "n": 60,
-            "mean_pred": 0.0141,
-            "frac_true": 0.0333
+            "n": 71,
+            "mean_pred": 0.0134,
+            "frac_true": 0.0704
           },
           {
             "lo": 0.1,
             "hi": 0.2,
-            "n": 10,
-            "mean_pred": 0.1458,
-            "frac_true": 0.2
+            "n": 18,
+            "mean_pred": 0.1512,
+            "frac_true": 0.2778
           },
           {
             "lo": 0.2,
             "hi": 0.3,
-            "n": 14,
-            "mean_pred": 0.2515,
-            "frac_true": 0.4286
+            "n": 20,
+            "mean_pred": 0.251,
+            "frac_true": 0.3
           },
           {
             "lo": 0.3,
             "hi": 0.4,
-            "n": 24,
-            "mean_pred": 0.3639,
-            "frac_true": 0.25
+            "n": 34,
+            "mean_pred": 0.3466,
+            "frac_true": 0.3529
           },
           {
             "lo": 0.4,
             "hi": 0.5,
-            "n": 54,
-            "mean_pred": 0.4468,
+            "n": 45,
+            "mean_pred": 0.4528,
             "frac_true": 0.5556
           },
           {
             "lo": 0.5,
             "hi": 0.6,
-            "n": 76,
-            "mean_pred": 0.5487,
-            "frac_true": 0.6447
+            "n": 65,
+            "mean_pred": 0.5484,
+            "frac_true": 0.6615
           },
           {
             "lo": 0.6,
             "hi": 0.7,
-            "n": 89,
-            "mean_pred": 0.6526,
-            "frac_true": 0.618
+            "n": 59,
+            "mean_pred": 0.6517,
+            "frac_true": 0.8814
           },
           {
             "lo": 0.7,
             "hi": 0.8,
-            "n": 88,
-            "mean_pred": 0.7533,
-            "frac_true": 0.7955
+            "n": 63,
+            "mean_pred": 0.7484,
+            "frac_true": 0.8413
           },
           {
             "lo": 0.8,
             "hi": 0.9,
-            "n": 134,
-            "mean_pred": 0.8527,
-            "frac_true": 0.8731
+            "n": 103,
+            "mean_pred": 0.853,
+            "frac_true": 0.9126
           },
           {
             "lo": 0.9,
             "hi": 1.0,
-            "n": 424,
-            "mean_pred": 0.9685,
-            "frac_true": 0.9788
+            "n": 495,
+            "mean_pred": 0.9761,
+            "frac_true": 0.9818
           }
         ]
       },
       "unknown": {
         "n": 973,
-        "ece": 0.0423,
-        "brier": 0.048,
+        "ece": 0.0693,
+        "brier": 0.0493,
         "bins": [
           {
             "lo": 0.0,
             "hi": 0.1,
-            "n": 696,
-            "mean_pred": 0.0307,
-            "frac_true": 0.0172
+            "n": 634,
+            "mean_pred": 0.0259,
+            "frac_true": 0.0063
           },
           {
             "lo": 0.1,
             "hi": 0.2,
-            "n": 94,
-            "mean_pred": 0.1404,
-            "frac_true": 0.0638
+            "n": 109,
+            "mean_pred": 0.1454,
+            "frac_true": 0.055
           },
           {
             "lo": 0.2,
             "hi": 0.3,
-            "n": 48,
-            "mean_pred": 0.2466,
-            "frac_true": 0.1042
+            "n": 49,
+            "mean_pred": 0.2489,
+            "frac_true": 0.0204
           },
           {
             "lo": 0.3,
             "hi": 0.4,
-            "n": 24,
-            "mean_pred": 0.3547,
-            "frac_true": 0.25
+            "n": 43,
+            "mean_pred": 0.3414,
+            "frac_true": 0.093
           },
           {
             "lo": 0.4,
             "hi": 0.5,
-            "n": 16,
-            "mean_pred": 0.4371,
-            "frac_true": 0.1875
+            "n": 22,
+            "mean_pred": 0.4434,
+            "frac_true": 0.2727
           },
           {
             "lo": 0.5,
             "hi": 0.6,
             "n": 12,
-            "mean_pred": 0.5407,
-            "frac_true": 0.3333
+            "mean_pred": 0.5509,
+            "frac_true": 0.25
           },
           {
             "lo": 0.6,
             "hi": 0.7,
             "n": 8,
-            "mean_pred": 0.643,
-            "frac_true": 0.375
+            "mean_pred": 0.664,
+            "frac_true": 0.5
           },
           {
             "lo": 0.7,
             "hi": 0.8,
-            "n": 8,
-            "mean_pred": 0.7436,
-            "frac_true": 0.625
+            "n": 14,
+            "mean_pred": 0.7608,
+            "frac_true": 0.5
           },
           {
             "lo": 0.8,
             "hi": 0.9,
-            "n": 9,
-            "mean_pred": 0.842,
-            "frac_true": 0.7778
+            "n": 13,
+            "mean_pred": 0.8467,
+            "frac_true": 0.5385
           },
           {
             "lo": 0.9,
             "hi": 1.0,
-            "n": 58,
-            "mean_pred": 0.9831,
-            "frac_true": 0.8966
+            "n": 69,
+            "mean_pred": 0.9848,
+            "frac_true": 0.8841
           }
         ]
       }
     }
   },
-  "defaults": {
-    "runs": 10,
-    "n_events": 1373,
-    "counts": {
-      "adsb->matched": 825,
-      "adsb->noise": 24,
-      "adsb->unknown": 21,
-      "noise->matched": 29,
-      "noise->noise": 322,
-      "noise->unknown": 49,
-      "unknown->matched": 31,
-      "unknown->noise": 1,
-      "unknown->unknown": 71
-    },
-    "track_matching": {
-      "precision": 0.8147,
-      "recall": 0.8287,
-      "f1": 0.8217,
-      "tp": 721,
-      "fp": 164,
-      "fn": 149
-    },
-    "unknown_flag": {
-      "precision": 0.5035,
-      "recall": 0.6893,
-      "f1": 0.582,
-      "tp": 71,
-      "fp": 70,
-      "fn": 32
-    },
-    "false_alarm_rate_noise": 0.1225,
-    "adsb_flagged_unknown_rate": 0.0241,
-    "class_acoustic": {
-      "jet": {
-        "precision": 0.9264,
-        "recall": 0.6719,
-        "f1": 0.7789,
-        "tp": 340,
-        "fp": 27,
-        "fn": 166
-      },
-      "prop": {
-        "precision": 0.5893,
-        "recall": 0.7895,
-        "f1": 0.6748,
-        "tp": 165,
-        "fp": 115,
-        "fn": 44
-      },
-      "helicopter": {
-        "precision": 0.7682,
-        "recall": 0.8647,
-        "f1": 0.8136,
-        "tp": 179,
-        "fp": 54,
-        "fn": 28
-      },
-      "drone": {
-        "precision": 0.8421,
-        "recall": 0.9412,
-        "f1": 0.8889,
-        "tp": 48,
-        "fp": 9,
-        "fn": 3
-      },
-      "_accuracy": {
-        "value": 0.7523,
-        "n": 973
-      }
-    },
-    "class_fused": {
-      "jet": {
-        "precision": 0.9387,
-        "recall": 0.8775,
-        "f1": 0.907,
-        "tp": 444,
-        "fp": 29,
-        "fn": 62
-      },
-      "prop": {
-        "precision": 0.8008,
-        "recall": 0.9043,
-        "f1": 0.8494,
-        "tp": 189,
-        "fp": 47,
-        "fn": 20
-      },
-      "helicopter": {
-        "precision": 0.9031,
-        "recall": 0.8551,
-        "f1": 0.8784,
-        "tp": 177,
-        "fp": 19,
-        "fn": 30
-      },
-      "drone": {
-        "precision": 0.9773,
-        "recall": 0.8431,
-        "f1": 0.9053,
-        "tp": 43,
-        "fp": 1,
-        "fn": 8
-      },
-      "_accuracy": {
-        "value": 0.8767,
-        "n": 973
-      }
-    },
-    "hidden_objects": {
-      "heard": 70,
-      "flagged": 59,
-      "recall": 0.8429
-    },
-    "fusion_latency_ms_per_event_mean": 11.39,
-    "calibration": {
-      "nodes_calibrated": 5,
-      "mean_abs_error_s": 1.326
-    },
-    "gnss_spoof_detected": "10/10",
-    "incidents": 117,
-    "multi_station_chains": 269
-  },
   "dev_grid_top10": [
     {
       "params": {
         "null_prior": 0.25,
+        "noise_prior": 0.35,
+        "unknown_threshold": 0.5,
+        "noise_posterior": 0.45
+      },
+      "objective": 0.6005,
+      "track_f1": 0.8736,
+      "unknown_f1": 0.664,
+      "noise_far": 0.0725,
+      "hidden_recall": 0.8671,
+      "no_worse_than_old": true
+    },
+    {
+      "params": {
+        "null_prior": 0.4,
+        "noise_prior": 0.35,
         "unknown_threshold": 0.6,
-        "noise_threshold": 0.55
+        "noise_posterior": 0.35
       },
-      "objective": 0.5524,
-      "track_f1": 0.8392,
-      "unknown_f1": 0.5794,
-      "noise_far": 0.075
-    },
-    {
-      "params": {
-        "null_prior": 0.5,
-        "unknown_threshold": 0.7,
-        "noise_threshold": 0.55
-      },
-      "objective": 0.5493,
-      "track_f1": 0.8366,
-      "unknown_f1": 0.5741,
-      "noise_far": 0.075
-    },
-    {
-      "params": {
-        "null_prior": 0.1,
-        "unknown_threshold": 0.4,
-        "noise_threshold": 0.55
-      },
-      "objective": 0.5437,
-      "track_f1": 0.839,
-      "unknown_f1": 0.5577,
-      "noise_far": 0.075
+      "objective": 0.594,
+      "track_f1": 0.8736,
+      "unknown_f1": 0.6508,
+      "noise_far": 0.0788,
+      "hidden_recall": 0.8531,
+      "no_worse_than_old": true
     },
     {
       "params": {
         "null_prior": 0.25,
+        "noise_prior": 0.5,
         "unknown_threshold": 0.5,
-        "noise_threshold": 0.55
+        "noise_posterior": 0.55
       },
-      "objective": 0.5413,
-      "track_f1": 0.8372,
-      "unknown_f1": 0.5536,
-      "noise_far": 0.075
+      "objective": 0.5938,
+      "track_f1": 0.869,
+      "unknown_f1": 0.6561,
+      "noise_far": 0.0813,
+      "hidden_recall": 0.8671,
+      "no_worse_than_old": true
+    },
+    {
+      "params": {
+        "null_prior": 0.4,
+        "noise_prior": 0.35,
+        "unknown_threshold": 0.7,
+        "noise_posterior": 0.35
+      },
+      "objective": 0.5936,
+      "track_f1": 0.8737,
+      "unknown_f1": 0.6454,
+      "noise_far": 0.07,
+      "hidden_recall": 0.8182,
+      "no_worse_than_old": true
     },
     {
       "params": {
         "null_prior": 0.25,
-        "unknown_threshold": 0.4,
-        "noise_threshold": 0.55
-      },
-      "objective": 0.5401,
-      "track_f1": 0.8354,
-      "unknown_f1": 0.5574,
-      "noise_far": 0.085
-    },
-    {
-      "params": {
-        "null_prior": 0.5,
+        "noise_prior": 0.5,
         "unknown_threshold": 0.6,
-        "noise_threshold": 0.55
+        "noise_posterior": 0.55
       },
-      "objective": 0.5392,
-      "track_f1": 0.8335,
-      "unknown_f1": 0.5546,
-      "noise_far": 0.08
+      "objective": 0.5933,
+      "track_f1": 0.8702,
+      "unknown_f1": 0.6499,
+      "noise_far": 0.0737,
+      "hidden_recall": 0.8392,
+      "no_worse_than_old": true
     },
     {
       "params": {
-        "null_prior": 0.5,
+        "null_prior": 0.4,
+        "noise_prior": 0.5,
+        "unknown_threshold": 0.7,
+        "noise_posterior": 0.45
+      },
+      "objective": 0.5895,
+      "track_f1": 0.8725,
+      "unknown_f1": 0.6418,
+      "noise_far": 0.0813,
+      "hidden_recall": 0.8531,
+      "no_worse_than_old": true
+    },
+    {
+      "params": {
+        "null_prior": 0.4,
+        "noise_prior": 0.75,
+        "unknown_threshold": 0.7,
+        "noise_posterior": 0.55
+      },
+      "objective": 0.5851,
+      "track_f1": 0.863,
+      "unknown_f1": 0.6403,
+      "noise_far": 0.0813,
+      "hidden_recall": 0.8531,
+      "no_worse_than_old": true
+    },
+    {
+      "params": {
+        "null_prior": 0.25,
+        "noise_prior": 0.35,
         "unknown_threshold": 0.5,
-        "noise_threshold": 0.55
+        "noise_posterior": 0.35
       },
-      "objective": 0.5391,
-      "track_f1": 0.8322,
-      "unknown_f1": 0.5606,
-      "noise_far": 0.09
+      "objective": 0.6188,
+      "track_f1": 0.8736,
+      "unknown_f1": 0.6835,
+      "noise_far": 0.02,
+      "hidden_recall": 0.7832,
+      "no_worse_than_old": false
     },
     {
       "params": {
-        "null_prior": 1.0,
+        "null_prior": 0.25,
+        "noise_prior": 0.35,
         "unknown_threshold": 0.6,
-        "noise_threshold": 0.55
+        "noise_posterior": 0.35
       },
-      "objective": 0.5387,
-      "track_f1": 0.8288,
-      "unknown_f1": 0.563,
-      "noise_far": 0.09
+      "objective": 0.6175,
+      "track_f1": 0.8744,
+      "unknown_f1": 0.678,
+      "noise_far": 0.0175,
+      "hidden_recall": 0.7692,
+      "no_worse_than_old": false
     },
     {
       "params": {
-        "null_prior": 1.0,
+        "null_prior": 0.25,
+        "noise_prior": 0.35,
         "unknown_threshold": 0.7,
-        "noise_threshold": 0.55
+        "noise_posterior": 0.35
       },
-      "objective": 0.537,
-      "track_f1": 0.8294,
-      "unknown_f1": 0.5556,
-      "noise_far": 0.085
-    },
-    {
-      "params": {
-        "null_prior": 2.0,
-        "unknown_threshold": 0.7,
-        "noise_threshold": 0.55
-      },
-      "objective": 0.5357,
-      "track_f1": 0.8227,
-      "unknown_f1": 0.5616,
-      "noise_far": 0.09
+      "objective": 0.614,
+      "track_f1": 0.8746,
+      "unknown_f1": 0.6667,
+      "noise_far": 0.0125,
+      "hidden_recall": 0.7203,
+      "no_worse_than_old": false
     }
   ]
 }

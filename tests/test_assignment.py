@@ -30,7 +30,7 @@ def _pass(st, t_mid, north_km=3.0, icao="aaa111"):
 def test_one_pass_explains_one_event():
     st = Station("n", 52.0, 5.0)
     tr = _pass(st, 1_000_000.0)
-    p = FusionParams(one_to_one=True)
+    p = FusionParams(joint_association=False, one_to_one=True)
     cands0 = score_event(AcousticEvent("x", "n", 1_000_000.0, {"prop": 1.0}), st, [tr], p)
     t_heard = 1_000_000.0 - cands0[0].dt_s
     # two prop-like peaks 6 s apart, both near the one predicted peak of the one aircraft
@@ -47,7 +47,7 @@ def test_one_pass_explains_one_event():
 
 def test_separate_passes_of_one_aircraft_stay_separate():
     st = Station("n", 52.0, 5.0)
-    p = FusionParams(one_to_one=True)
+    p = FusionParams(joint_association=False, one_to_one=True)
     # same icao, two passes ten minutes apart (a helicopter circling, say)
     t1, t2 = 1_000_000.0, 1_000_600.0
     pts = _pass(st, t1).points[:61] + _pass(st, t2).points[60:]
@@ -63,8 +63,8 @@ def test_separate_passes_of_one_aircraft_stay_separate():
 
 def test_pipeline_flag_and_replay():
     sc = generate(seed=3, duration_s=1200)
-    off = run_fusion(sc.stations, sc.tracks, sc.events, FusionParams())
-    on = run_fusion(sc.stations, sc.tracks, sc.events, FusionParams(one_to_one=True))
+    off = run_fusion(sc.stations, sc.tracks, sc.events, FusionParams(joint_association=False))
+    on = run_fusion(sc.stations, sc.tracks, sc.events, FusionParams(joint_association=False, one_to_one=True))
     for out in (on,):
         used = {}
         for r in out.results:
@@ -74,5 +74,5 @@ def test_pipeline_flag_and_replay():
                 assert not any(k[:2] == key[:2] and abs(k[2] - key[2]) <= 8 for k in used), key
                 used[key] = r.event_id
     # replay (decision-only) reproduces the full run
-    again = redecide(off.scored, FusionParams(one_to_one=True))
+    again = redecide(off.scored, FusionParams(joint_association=False, one_to_one=True))
     assert [(r.status, r.icao24) for r in again] == [(r.status, r.icao24) for r in on.results]

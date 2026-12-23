@@ -20,8 +20,9 @@ import math
 from collections.abc import Iterable
 from typing import Any
 
-from ..fusion.matcher import Candidate, FusionParams, MatchResult, decide
+from ..fusion.matcher import Candidate, FusionParams, MatchResult
 from ..models import AcousticEvent
+from ..pipeline import redecide
 from .metrics import parse_truth
 
 
@@ -68,17 +69,16 @@ def nll_true_hypothesis(scored: dict[str, tuple[AcousticEvent, list[Candidate]]]
     """Mean negative log posterior of the true hypothesis (true track, or the null for no-ADS-B
     sources). Events whose true aircraft is not among the candidates are skipped."""
     tot, n = 0.0, 0
-    for ev, cands in scored.values():
+    for (ev, _), r in zip(scored.values(), redecide(scored, p)):
         if not ev.truth:
             continue
         kind, ident, _ = parse_truth(ev.truth)
         if kind == "noise":
             continue
-        r = decide(ev, cands, p)
         if kind == "unknown":
             q = r.p_unknown
         else:
-            # all candidates' posteriors: decide() keeps only the top 5 in the result
+            # the result keeps only the top 5 in the result
             q = next((c.posterior for c in r.candidates if c.icao24 == ident), None)  # type: ignore[assignment]
             if q is None:
                 continue

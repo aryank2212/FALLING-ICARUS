@@ -36,8 +36,8 @@ def range_rate(track: Track, st: Station, t: float, h: float = 1.0) -> float | N
 def predicted_ratio(track: Track, st: Station, t_emit_peak: float, c: float, window_s: float = WINDOW_S) -> float | None:
     """f_before / f_after for sound emitted ``window_s`` either side of the peak emission time."""
     before, after = range_rate(track, st, t_emit_peak - window_s), range_rate(track, st, t_emit_peak + window_s)
-    if before is None or after is None or c + before <= 0:
-        return None
+    if before is None or after is None or c + before <= 0 or c + after <= 0:
+        return None   # a position jump (spoofing) can imply a source faster than sound
     return (c + after) / (c + before)
 
 

@@ -4,8 +4,7 @@
     python -m skywatch.eval.benchmark --quick    # regression gate against skywatch/eval/baseline.json
 
 Protocol
-* Decision thresholds (null_prior, unknown_threshold, noise_threshold) are
-  grid-searched on DEV seeds only. TEST seeds are never seen during tuning.
+* Decision thresholds (see GRID) are grid-searched on DEV seeds only. TEST seeds are never seen during tuning.
 * Ablation: the same test set with sound-delay correction disabled.
 * Latency: fusion per event, and event -> finished report with the offline
   scripted brain (an LLM brain adds network/model time on top; measured separately).
@@ -27,17 +26,24 @@ from ..fusion.matcher import FusionParams
 from ..pipeline import redecide, run_fusion
 from ..sim.synthetic import generate
 from .metrics import evaluate, merge
+from .robustness import INDEPENDENT, pool_map, score_grid, study
+from .robustness import markdown as robustness_markdown
 
-DEV_SEEDS = [1, 2, 3, 4, 5]
+DEV_SEEDS = list(range(1, 21))
 TEST_SEEDS = [101, 102, 103, 104, 105, 106, 107, 108, 109, 110]
 # The regression gate uses the whole held-out set: about 25 s locally, and with the shipped
 # thresholds it reproduces the headline test numbers exactly, so the gate guards those numbers.
 QUICK_SEEDS = TEST_SEEDS
 GRID = {
-    "null_prior": [0.05, 0.1, 0.25, 0.5, 1.0, 2.0],
+    "null_prior": [0.1, 0.25, 0.4],
+    "noise_prior": [0.35, 0.5, 0.75],
     "unknown_threshold": [0.4, 0.5, 0.6, 0.7],
-    "noise_threshold": [0.35, 0.45, 0.55],
+    "noise_posterior": [0.35, 0.4, 0.45, 0.5, 0.55, 0.6],
 }
+# Skies in which a setting must not flag fewer hidden objects, or raise more noise false alarms, than
+# the older one-event-at-a-time matcher (robustness.INDEPENDENT). Best objective among those wins, so
+# quieter output is never bought by missing drones.
+GUARD_SKIES = ("standard", "quiet")
 
 
 def objective(m: dict[str, Any]) -> float:
@@ -47,67 +53,78 @@ def objective(m: dict[str, Any]) -> float:
 
 
 def tune(seeds: list[int]) -> tuple[FusionParams, list[dict[str, Any]]]:
-    scenarios = [generate(seed=s) for s in seeds]
-    base = FusionParams()
-    outs = [run_fusion(sc.stations, sc.tracks, sc.events, base, weather=sc.context.get("weather")) for sc in scenarios]
+    combos = [dict(zip(GRID.keys(), c)) for c in itertools.product(*GRID.values())]
+    settings = [INDEPENDENT, *combos]
+    runs = pool_map(score_grid, [(k, s, settings) for k in GUARD_SKIES for s in seeds])
+    merged = {k: [merge([evals[i] for evals in runs[n * len(seeds):(n + 1) * len(seeds)]]) for i in range(len(settings))]
+              for n, k in enumerate(GUARD_SKIES)}
     table = []
-    for combo in itertools.product(*GRID.values()):
-        p = FusionParams.from_dict(dict(zip(GRID.keys(), combo)))
-        evals = [evaluate(sc.events, redecide(o.scored, p)) for sc, o in zip(scenarios, outs)]
-        m = merge(evals)
-        table.append({"params": dict(zip(GRID.keys(), combo)), "objective": round(objective(m), 4),
+    for i, combo in enumerate(combos, start=1):
+        m = merged["standard"][i]
+        ok = all(sky[i]["hidden_objects"]["recall"] >= sky[0]["hidden_objects"]["recall"]
+                 and sky[i]["false_alarm_rate_noise"] <= sky[0]["false_alarm_rate_noise"] for sky in merged.values())
+        table.append({"params": combo, "objective": round(objective(m), 4),
                       "track_f1": m["track_matching"]["f1"], "unknown_f1": m["unknown_flag"]["f1"],
-                      "noise_far": m["false_alarm_rate_noise"]})
-    table.sort(key=lambda r: -r["objective"])
+                      "noise_far": m["false_alarm_rate_noise"], "hidden_recall": m["hidden_objects"]["recall"],
+                      "no_worse_than_old": ok})
+    table.sort(key=lambda r: (not r["no_worse_than_old"], -r["objective"]))
     return FusionParams(**table[0]["params"]), table
+
+
+def _scored(job: tuple[int, dict[str, Any]]) -> tuple[Any, Any, FusionParams]:
+    seed, params = job
+    sc = generate(seed=seed)
+    o = run_fusion(sc.stations, sc.tracks, sc.events, FusionParams.from_dict(params), weather=sc.context.get("weather"))
+    return sc.events, o.scored, o.params
 
 
 def calibrate(p: FusionParams) -> dict[str, Any]:
     """Fit the temperature on dev seeds, then score calibration on the held-out seeds."""
     from .calibration import fit_temperature, summary
-    dev = [generate(seed=s) for s in DEV_SEEDS]
-    douts = [run_fusion(sc.stations, sc.tracks, sc.events, p, weather=sc.context.get("weather")) for sc in dev]
-    t, curve = fit_temperature([o.scored for o in douts], douts[0].params)
-    sets = []
-    for s in TEST_SEEDS:
-        sc = generate(seed=s)
-        q = FusionParams.from_dict({**p.to_dict(), "temperature": t})
-        sets.append((sc.events, run_fusion(sc.stations, sc.tracks, sc.events, q, weather=sc.context.get("weather")).results))
+    dev = pool_map(_scored, [(s, p.to_dict()) for s in DEV_SEEDS])
+    t, curve = fit_temperature([scored for _, scored, _ in dev], dev[0][2])
+    test = pool_map(_scored, [(s, {**p.to_dict(), "temperature": t}) for s in TEST_SEEDS])
     nll = dict(curve)
     return {"temperature": t, "nll_at_1": nll.get(1.0, float("nan")), "nll_at_best": nll[t], "curve": curve,
-            "test": summary(sets)}
+            "test": summary((events, redecide(scored, q)) for events, scored, q in test)}
+
+
+def _test_seed(job: tuple[int, dict[str, Any], bool, bool]) -> dict[str, Any]:
+    s, params, with_agent, use_weather = job
+    sc = generate(seed=s)
+    out = run_fusion(sc.stations, sc.tracks, sc.events, FusionParams.from_dict(params),
+                     weather=sc.context.get("weather") if use_weather else None)
+    spoofed = sc.tracks[0].icao24
+    report_lat = []
+    if with_agent and out.incidents:
+        from ..agent.brain import ScriptedBrain
+        from ..agent.investigator import investigate_incident
+        for inc in out.incidents[:3]:
+            t = time.perf_counter()
+            investigate_incident(inc, out, sc, brain=ScriptedBrain())
+            report_lat.append((time.perf_counter() - t) * 1000)
+    return {"eval": evaluate(sc.events, out.results), "fusion_lat": out.latency_ms["per_event_mean"],
+            "calib_err": [abs(c.clock_offset_s - sc.true_clock_offsets[node]) for node, c in out.calibration.items()],
+            "gnss_hit": any(g.icao24 == spoofed and g.plausibility < 0.8 for g in out.gnss),
+            "report_lat": report_lat, "incidents": len(out.incidents),
+            "chains_multi": sum(len(c.stations) > 1 for c in out.chains)}
 
 
 def run_test(seeds: list[int], p: FusionParams, with_agent: bool = True, use_weather: bool = True) -> dict[str, Any]:
-    evals, calib_err, gnss_hits, fusion_lat, report_lat, n_incidents, chains_multi = [], [], 0, [], [], 0, 0
-    for s in seeds:
-        sc = generate(seed=s)
-        out = run_fusion(sc.stations, sc.tracks, sc.events, p, weather=sc.context.get("weather") if use_weather else None)
-        # final decisions use tuned thresholds (run_fusion already did)
-        evals.append(evaluate(sc.events, out.results))
-        fusion_lat.append(out.latency_ms["per_event_mean"])
-        for node, c in out.calibration.items():
-            calib_err.append(abs(c.clock_offset_s - sc.true_clock_offsets[node]))
-        spoofed = sc.tracks[0].icao24
-        gnss_hits += any(g.icao24 == spoofed and g.plausibility < 0.8 for g in out.gnss)
-        n_incidents += len(out.incidents)
-        chains_multi += sum(len(c.stations) > 1 for c in out.chains)
-        if with_agent and out.incidents:
-            from ..agent.brain import ScriptedBrain
-            from ..agent.investigator import investigate_incident
-            for inc in out.incidents[:3]:
-                t = time.perf_counter()
-                investigate_incident(inc, out, sc, brain=ScriptedBrain())
-                report_lat.append((time.perf_counter() - t) * 1000)
-    m = merge(evals)
-    m["fusion_latency_ms_per_event_mean"] = round(statistics.mean(fusion_lat), 2)
+    jobs = [(s, p.to_dict(), with_agent, use_weather) for s in seeds]
+    # one process when latencies are reported, so that seeds do not compete for the CPU
+    runs = [_test_seed(j) for j in jobs] if with_agent or len(jobs) == 1 else pool_map(_test_seed, jobs)
+    m = merge([r["eval"] for r in runs])
+    calib_err = [e for r in runs for e in r["calib_err"]]
+    report_lat = [x for r in runs for x in r["report_lat"]]
+    m["fusion_latency_ms_per_event_mean"] = round(statistics.mean(r["fusion_lat"] for r in runs), 2)
     if report_lat:
         m["report_latency_ms_scripted"] = {"mean": round(statistics.mean(report_lat), 1), "max": round(max(report_lat), 1), "n": len(report_lat)}
     m["calibration"] = {"nodes_calibrated": len(calib_err),
                         "mean_abs_error_s": round(statistics.mean(calib_err), 3) if calib_err else None}
-    m["gnss_spoof_detected"] = f"{gnss_hits}/{len(seeds)}"
-    m["incidents"] = n_incidents
-    m["multi_station_chains"] = chains_multi
+    m["gnss_spoof_detected"] = f"{sum(r['gnss_hit'] for r in runs)}/{len(seeds)}"
+    m["incidents"] = sum(r["incidents"] for r in runs)
+    m["multi_station_chains"] = sum(r["chains_multi"] for r in runs)
     return m
 
 
@@ -169,35 +186,8 @@ propagates sound with them. Weather-blind matching assumes 15 C in still air.
 | Track matching F1 | {tm['f1']:.4f} | {no_weather['track_matching']['f1']:.4f} |
 | Unknown flag F1 | {uf['f1']:.4f} | {no_weather['unknown_flag']['f1']:.4f} |
 
-The gain is small because loudness-peak picking (seconds) dominates the timing error, not the
-sound-speed error (well under a second at 10 km). It grows with range and wind speed.
-"""
-
-
-def one_to_one_section(test: dict[str, Any], o2o: dict[str, Any] | None) -> str:
-    if not o2o:
-        return ""
-    tm, uf = test["track_matching"], test["unknown_flag"]
-    return f"""
-## Variant: one pass, one event per node (same test set, same thresholds)
-
-`one_to_one=True` lets each aircraft pass explain at most one event per node (Hungarian assignment
-per conflict group, `fusion/assignment.py`). It is **off by default**; toggle it in the dashboard's
-Replay tab (instant) or with `FusionParams(one_to_one=True)`.
-
-| metric | default (greedy) | one-to-one |
-|---|---|---|
-| Track matching precision | {tm['precision']:.3f} | {o2o['track_matching']['precision']:.3f} |
-| Track matching recall | {tm['recall']:.3f} | {o2o['track_matching']['recall']:.3f} |
-| Track matching F1 | {tm['f1']:.3f} | {o2o['track_matching']['f1']:.3f} |
-| Unknown flag F1 | {uf['f1']:.3f} | {o2o['unknown_flag']['f1']:.3f} |
-| Noise false-alarm rate | {test['false_alarm_rate_noise']:.3f} | {o2o['false_alarm_rate_noise']:.3f} |
-| Objective | {objective(test):.4f} | {objective(o2o):.4f} |
-
-It removes many wrong-aircraft matches, but an event that loses its pass usually has nothing else
-to explain it and becomes "unknown", which raises noise false alarms. The objective is a tie, and
-false alarms are what wear out an analyst, so the default stays greedy. Use one-to-one when the
-question is "which aircraft was that?" rather than "what should I look at?".
+The two are within noise of each other: loudness-peak picking (seconds) dominates the timing error, not the
+sound-speed error (well under a second at 10 km), which grows with range and wind speed.
 """
 
 
@@ -254,16 +244,14 @@ events with a ratio also get a lower bound on source speed. **Off by default**; 
 | Noise false-alarm rate | {test['false_alarm_rate_noise']:.3f} | {dop['false_alarm_rate_noise']:.3f} |
 | Objective | {objective(test):.4f} | {objective(dop):.4f} |
 
-Doppler removes wrong-aircraft matches. Some of those events are really noise (a car, a bird) that the
-acoustic classifier called aircraft-like; with the false match gone nothing explains them and they are
-flagged unknown, so noise false alarms rise. Same trade-off as one-to-one assignment, same default.
+Distant aircraft of any kind have a ratio close to 1, so the ratio rarely tells two candidates apart, and
+an unidentified slow source looks like a distant airliner. It does not earn a place in the default.
 """
 
 
 def write_markdown(path: Path, best: FusionParams, table: list[dict[str, Any]], test: dict[str, Any],
-                   ablation: dict[str, Any], default: dict[str, Any], no_weather: dict[str, Any] | None = None,
-                   o2o: dict[str, Any] | None = None, cal: dict[str, Any] | None = None,
-                   dop: dict[str, Any] | None = None) -> None:
+                   ablation: dict[str, Any], no_weather: dict[str, Any] | None = None,
+                   robust: str = "", cal: dict[str, Any] | None = None, dop: dict[str, Any] | None = None) -> None:
     tm, uf = test["track_matching"], test["unknown_flag"]
     md = f"""# Evaluation report
 
@@ -282,8 +270,15 @@ for how to produce the numbers that count.
   clock offsets of up to ±4 s, one spoofed ADS-B track, and one GNSS jamming cluster.
 * The generator's audibility, timing noise and speed of sound differ on purpose from the matcher's assumptions.
 
-Selected thresholds: `null_prior={best.null_prior}`, `unknown_threshold={best.unknown_threshold}`,
-`noise_threshold={best.noise_threshold}`.
+Selected thresholds: {", ".join(f"`{k}={getattr(best, k)}`" for k in GRID)}. The best dev
+objective wins among settings that, in both the {" and the ".join(GUARD_SKIES)} dev skies, flag at least as many
+hidden objects and raise no more noise false alarms than the older one-event-at-a-time matcher. A stricter
+noise setting (`noise_prior=0.5`, `noise_posterior=0.45`) cuts noise false alarms on the dev seeds from about 8%
+to 3%, but flags 79% of hidden objects instead of 87%.
+
+One more limit is fixed rather than searched: an aircraft is only named when p(noise) is below
+`match_noise_limit={best.match_noise_limit}`. The simulator barely prefers a value, but on audio rendered from dev seeds 1 to 8
+(`skywatch.eval.audio_e2e`) track F1 is 0.858 without it, 0.890 with it and 0.886 with the older matcher.
 
 ## Held-out results ({test['runs']} scenarios, {test['n_events']} events)
 
@@ -321,20 +316,12 @@ Outcome counts (truth -> decision): `{json.dumps(test['counts'])}`
 | Track matching F1 | {tm['f1']:.3f} | {ablation['track_matching']['f1']:.3f} |
 | Unknown flag F1 | {uf['f1']:.3f} | {ablation['unknown_flag']['f1']:.3f} |
 | ADS-B wrongly flagged unknown | {test['adsb_flagged_unknown_rate']:.3f} | {ablation['adsb_flagged_unknown_rate']:.3f} |
-{weather_section(test, no_weather)}{one_to_one_section(test, o2o)}{doppler_section(test, dop)}{calibration_section(cal)}
-## Untuned defaults (same test set)
+{robust}{weather_section(test, no_weather)}{doppler_section(test, dop)}{calibration_section(cal)}
+## Top 5 threshold settings on dev (that pass the no-worse rule)
 
-| metric | tuned | defaults |
-|---|---|---|
-| Track matching F1 | {tm['f1']:.3f} | {default['track_matching']['f1']:.3f} |
-| Unknown flag F1 | {uf['f1']:.3f} | {default['unknown_flag']['f1']:.3f} |
-| Noise false-alarm rate | {test['false_alarm_rate_noise']:.3f} | {default['false_alarm_rate_noise']:.3f} |
-
-## Top 5 threshold settings on dev
-
-| null_prior | unknown_thr | noise_thr | objective | track F1 | unknown F1 | noise FAR |
-|---|---|---|---|---|---|---|
-""" + "\n".join(f"| {r['params']['null_prior']} | {r['params']['unknown_threshold']} | {r['params']['noise_threshold']} | {r['objective']} | {r['track_f1']} | {r['unknown_f1']} | {r['noise_far']} |" for r in table[:5]) + "\n\n" + gate_section() + """
+| null_prior | noise_prior | unknown_thr | noise_post | objective | track F1 | unknown F1 | noise FAR | hidden objects |
+|---|---|---|---|---|---|---|---|---|
+""" + "\n".join(f"| {' | '.join(str(v) for v in r['params'].values())} | {r['objective']} | {r['track_f1']} | {r['unknown_f1']} | {r['noise_far']} | {r['hidden_recall']} |" for r in table[:5]) + "\n\n" + gate_section() + """
 
 ## Real-data protocol (what to run next)
 
@@ -408,20 +395,19 @@ def main(argv: list[str] | None = None) -> int:
     a.out_json = a.out_json or "eval_results.json"
     t = time.time()
     best, table = tune(DEV_SEEDS)
-    print(f"tuned on dev in {time.time() - t:.1f}s -> {best.null_prior=} {best.unknown_threshold=} {best.noise_threshold=}")
+    print(f"tuned on dev in {time.time() - t:.1f}s -> {table[0]['params']}")
     test = run_test(TEST_SEEDS, best, with_agent=not a.no_agent)
     abl_p = FusionParams(**{**{k: getattr(best, k) for k in GRID}, "sound_delay_correction": False})
     ablation = run_test(TEST_SEEDS, abl_p, with_agent=False)
-    default = run_test(TEST_SEEDS, FusionParams(), with_agent=False)
     no_weather = run_test(TEST_SEEDS, best, with_agent=False, use_weather=False)
-    o2o = run_test(TEST_SEEDS, FusionParams.from_dict({**best.to_dict(), "one_to_one": True}), with_agent=False)
+    robust = study(TEST_SEEDS, table[0]["params"])
     cal = calibrate(best)
     dop = run_test(TEST_SEEDS, FusionParams.from_dict({**best.to_dict(), "use_doppler": True}), with_agent=False)
     Path(a.out_md).parent.mkdir(parents=True, exist_ok=True)
-    write_markdown(Path(a.out_md), best, table, test, ablation, default, no_weather, o2o, cal, dop)
+    write_markdown(Path(a.out_md), best, table, test, ablation, no_weather, robustness_markdown(robust, TEST_SEEDS), cal, dop)
     Path(a.out_json).write_text(json.dumps({"best_params": {k: getattr(best, k) for k in GRID}, "test": test,
-                                            "ablation_no_sound_delay": ablation, "ablation_no_weather": no_weather, "variant_one_to_one": o2o, "variant_doppler": dop,
-                                            "calibration": {k: v for k, v in cal.items() if k != "curve"}, "defaults": default,
+                                            "ablation_no_sound_delay": ablation, "ablation_no_weather": no_weather, "joint_vs_independent": robust, "variant_doppler": dop,
+                                            "calibration": {k: v for k, v in cal.items() if k != "curve"},
                                             "dev_grid_top10": table[:10]}, indent=2))
     print(f"track F1 {test['track_matching']['f1']}  unknown F1 {test['unknown_flag']['f1']}  "
           f"noise FAR {test['false_alarm_rate_noise']}  | ablation track F1 {ablation['track_matching']['f1']}")

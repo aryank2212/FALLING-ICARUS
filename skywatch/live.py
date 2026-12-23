@@ -267,7 +267,7 @@ class LiveEngine:
         covered = self.covered(ev.t_obs)
         try:
             cands = score_event(ev, st, self.world.tracks, p)
-            if p.one_to_one or p.joint_weight:   # these look at neighbouring events as well
+            if p.joint_association or p.one_to_one or p.joint_weight:   # these look at neighbouring events as well
                 near = {ev.event_id: (ev, cands)}
                 for e in reversed(self.world.events):
                     if e.t_obs < ev.t_obs - 600:
