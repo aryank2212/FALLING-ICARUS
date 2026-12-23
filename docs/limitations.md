@@ -30,7 +30,7 @@ Treat the benchmark's hidden-object and unknown-flag numbers as an upper bound.
 - Flat-earth local geometry: fine below ~50 km.
 
 ## Matching
-- On synthetic data about 9% of the events from ADS-B aircraft go to a different aircraft, and about 17% in a
+- On synthetic data about 8% of the events from ADS-B aircraft go to a different aircraft, and about 16% in a
   busy sky (120 aircraft an hour). Bearing-capable nodes reduce this a lot. Single-mic nodes rely on timing
   alone. When a second aircraft fits almost as well, the event carries an "ambiguous" note.
 - Aircraft that broadcast no emitter category get no class prior.
@@ -43,7 +43,7 @@ Treat the benchmark's hidden-object and unknown-flag numbers as an upper bound.
   alarm (birds, wind, mis-timed ADS-B aircraft). This is a triage aid that ranks what a
   human should look at, not a detector to act on.
 - **A non-cooperative source can hide behind a real aircraft.** In the held-out
-  benchmark, about a fifth of drone / dark-helicopter events were attributed to a
+  benchmark, about a sixth of drone / dark-helicopter events were attributed to a
   coincidental ADS-B aircraft whose timing happened to fit. Timing-only nodes cannot
   separate them. Bearing, a second node or a camera can. The agent's open questions call
   this out, but fusion will report "matched".

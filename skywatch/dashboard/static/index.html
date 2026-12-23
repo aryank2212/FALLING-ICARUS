@@ -477,6 +477,7 @@ function renderTimeline() {
 const PARAMS = [
   ["unknown_threshold", "Unknown threshold", 0.1, 0.95, 0.05, "p(unknown) above this flags an incident"],
   ["noise_posterior", "Noise threshold", 0.1, 0.9, 0.05, "p(noise) above this is treated as noise"],
+  ["match_noise_limit", "Noise limit for a match", 0.05, 0.9, 0.05, "no aircraft is named when p(noise) is above this"],
   ["noise_prior", "Noise prior", 0.01, 3, 0.01, "rate of non-aircraft sounds vs. an audible ADS-B track"],
   ["null_prior", "Null prior", 0.01, 3, 0.01, "rate of unidentified sources vs. an audible ADS-B track"],
   ["temp_c", "Air temperature °C", -20, 40, 1, "sets the speed of sound (full re-run; starts from observed weather)"],

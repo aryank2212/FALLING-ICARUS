@@ -30,12 +30,12 @@ Demo walkthrough (40 s): [`docs/media/demo.mp4`](docs/media/demo.mp4)
 
 | | |
 |---|---|
-| Track matching precision / recall | **0.84 / 0.87** |
+| Track matching precision / recall | **0.88 / 0.84** |
 | Unidentified-event flag precision / recall | **0.56 / 0.77** |
 | Hidden objects (drones, dark helicopters) surfaced | **60 / 70** |
 | Noise (bird / wind / road) false-alarm rate | **7.7 %** |
-| Aircraft class accuracy: acoustics alone → after ADS-B fusion | **0.75 → 0.92** |
-| Track-matching F1 with vs. without sound-delay correction | **0.85 vs 0.64** |
+| Aircraft class accuracy: acoustics alone → after ADS-B fusion | **0.75 → 0.90** |
+| Track-matching F1 with vs. without sound-delay correction | **0.86 vs 0.66** |
 | Spoofed ADS-B tracks caught by GNSS monitor | **10 / 10** |
 | Fusion latency per event · event→report (offline agent) | **~6 ms · ~4 ms** |
 

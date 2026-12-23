@@ -109,6 +109,10 @@ def test_noise_competes_with_a_nearby_aircraft():
     bird = AcousticEvent("bird", "n", t + 25, {"bird": 0.75, "prop": 0.25})
     r = associate(_scored([bird], [tr], p), p)[0]
     assert r.status == "noise" and r.p_noise is not None and r.p_noise >= p.noise_posterior and r.icao24 is None
+    # a good time fit is not enough when the sound is doubtful; the limit for naming an aircraft is stricter
+    faint = AcousticEvent("faint", "n", t + 15, {"bird": 0.75, "prop": 0.25})
+    r = associate(_scored([faint], [tr], p), p)[0]
+    assert r.status == "noise" and p.match_noise_limit <= r.p_noise < p.noise_posterior and "timing fits" in r.notes[-1]
     clear = AcousticEvent("prop", "n", t, {"prop": 0.95, "bird": 0.05})
     assert associate(_scored([clear], [tr], p), p)[0].status == "matched"
 

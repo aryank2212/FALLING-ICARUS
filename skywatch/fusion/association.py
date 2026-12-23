@@ -153,6 +153,10 @@ def _associate_node(items: list[tuple[AcousticEvent, list[Candidate]]], p: Fusio
             notes.append(f"a non-aircraft sound explains this with probability {p_noise:.2f}")
         elif best is None or best.posterior <= 0.0 or p_unknown >= p.unknown_threshold:
             status, conf = "unknown", p_unknown
+        elif p_noise >= p.match_noise_limit:
+            status, conf = "noise", p_noise
+            notes.append(f"the timing fits {best.callsign or best.icao24}, but the sound may not be an aircraft "
+                         f"(p(noise) {p_noise:.2f})")
         else:
             status, conf = "matched", best.posterior
             if len(ranked) > 1 and ranked[1].posterior >= AMBIGUOUS_RATIO * best.posterior:

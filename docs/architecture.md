@@ -108,6 +108,8 @@ track pass, an aircraft without ADS-B, or noise. A pass causes at most one event
 probability of each cause. It replaced deciding each event alone, which gave one aircraft to several events and
 only cut noise on the classifier output. In live mode a new event is weighed together with the node's events of
 the last 15 minutes, so an earlier match can be revised when a better-fitting event arrives.
+An aircraft is only named when p(noise) is below `match_noise_limit` (0.2), a stricter limit than the one for asking
+a human to look (`noise_posterior`). With a single limit, faint noise on rendered audio was matched to passing aircraft.
 `FusionParams(joint_association=False)` restores the older matcher. Numbers for four kinds of sky are in
 [evaluation.md](evaluation.md).
 

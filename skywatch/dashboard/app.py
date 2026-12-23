@@ -43,7 +43,7 @@ from ..storage import Store
 
 STATIC = Path(__file__).parent / "static"
 DECISION_ONLY = {"null_prior", "unknown_threshold", "noise_threshold", "noise_override_posterior", "one_to_one", "temperature", "joint_weight",
-                 "joint_association", "noise_prior", "noise_posterior"}
+                 "joint_association", "noise_prior", "noise_posterior", "match_noise_limit"}
 
 
 class State:

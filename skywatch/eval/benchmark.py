@@ -276,6 +276,10 @@ hidden objects and raise no more noise false alarms than the older one-event-at-
 noise setting (`noise_prior=0.5`, `noise_posterior=0.45`) cuts noise false alarms on the dev seeds from about 8%
 to 3%, but flags 79% of hidden objects instead of 87%.
 
+One more limit is fixed rather than searched: an aircraft is only named when p(noise) is below
+`match_noise_limit={best.match_noise_limit}`. The simulator barely prefers a value, but on audio rendered from dev seeds 1 to 8
+(`skywatch.eval.audio_e2e`) track F1 is 0.858 without it, 0.890 with it and 0.886 with the older matcher.
+
 ## Held-out results ({test['runs']} scenarios, {test['n_events']} events)
 
 | metric | value |

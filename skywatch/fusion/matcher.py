@@ -45,11 +45,14 @@ class FusionParams:
     wind_speed_mps: float = 0.0
     wind_from_deg: float = 0.0
     # explain all events of a node together, with noise as a competing cause (fusion/association.py).
-    # When on, noise is decided by noise_prior/noise_posterior; noise_threshold, noise_override_posterior,
+    # When on, noise is decided by the noise_* and match_noise_limit fields; noise_threshold, noise_override_posterior,
     # one_to_one and joint_weight only apply to the older one-event-at-a-time matcher.
     joint_association: bool = True
     noise_prior: float = 0.35            # rate of non-aircraft sounds relative to an audible ADS-B track
     noise_posterior: float = 0.45        # p(noise) above this -> noise
+    # Naming an aircraft needs more certainty that it was one than asking a human to look. Chosen on dev
+    # seeds of the simulator and of rendered audio (docs/evaluation.md), so it is not in benchmark.GRID.
+    match_noise_limit: float = 0.2       # p(noise) above this -> never matched to an aircraft
     # temperature scaling of all log-likelihoods before normalising (eval/calibration.py, #13)
     temperature: float = 1.0
     one_to_one: bool = False             # Hungarian assignment (fusion/assignment.py, #8); superseded
