@@ -153,7 +153,7 @@ def cmd_investigate(a: argparse.Namespace) -> int:
         print("no incidents")
         return 0
     inc = next((i for i in out.incidents if i.incident_id == a.incident), out.incidents[0])
-    rep = investigate_incident(inc, out, w, brain=make_brain(a.brain), offline=not a.online)
+    rep = investigate_incident(inc, out, w, brain=make_brain(a.brain), offline=not a.online, record=a.record)
     print(rep.markdown())
     return 0
 
@@ -348,6 +348,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--brain")
     p.add_argument("--params")
     p.add_argument("--online", action="store_true", help="let tools call public APIs (default: offline context)")
+    p.add_argument("--record", metavar="FILE", help="save a transcript that `skywatch replay-case` can re-run offline")
     p.set_defaults(fn=cmd_investigate)
 
     p = sub.add_parser("eval", help="benchmark on synthetic dev/test seeds")

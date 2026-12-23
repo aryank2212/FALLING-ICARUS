@@ -71,6 +71,7 @@ class Report:
     scene: str | None = None
     settings: dict[str, Any] | None = None
     evidence_chain_head: str = ""                 # hash of the last source; see agent/integrity.py
+    evidence_check: dict[str, Any] | None = None  # verdict vs. the calibrated assessment (agent/assess.py)
     signed_at: str | None = None
     signature: dict[str, Any] | None = None       # Ed25519 over the whole report (set by sign_report)
 
@@ -87,6 +88,10 @@ class Report:
              f"**Leading classification:** {self.classification} (confidence {self.confidence:.2f})", ""]
         if self.warnings:
             L += ["**Warnings:** " + "; ".join(self.warnings), ""]
+        if self.evidence_check:
+            p = self.evidence_check["assessment"]
+            L += ["**Evidence model:** " + ", ".join(f"{k.replace('_', ' ')} {v:.2f}" for k, v in sorted(p.items(), key=lambda kv: -kv[1]))
+                  + (" (disagrees with the verdict above)" if self.evidence_check["disputed"] else ""), ""]
         if self.scene:
             L += [f"**Scene type:** {self.scene}", ""]
         if self.settings:

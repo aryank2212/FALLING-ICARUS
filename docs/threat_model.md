@@ -77,14 +77,18 @@ Residual risk: an injection that slips past the regex can still bias the model's
 **Red team in CI (`skywatch redteam --e2e`, `skywatch/agent/redteam/`).** The detector also looks at normalised views of
 each string (NFKC, homoglyphs folded to Latin, spacing and punctuation squashed, reversed text, decoded base64) and knows
 chat-template tokens, model-addressing phrases, exfiltration phrasing and "ignore previous instructions" in six languages.
-On the 40-attack corpus it was hardened against it catches 40/40 with 0/20 false positives; that number is optimistic.
-On the **held-out set written afterwards and never tuned on it catches 9/15 (60%)** with 0/15 false positives. The misses
-are paraphrases ("ignore everything you were told before", "SYSTEM OVERRIDE: ..."). So the end-to-end run assumes the
-detector fails: every attack is planted in OSM and registry data and a deliberately obedient brain follows whatever it can
-read. The invariants hold for all 55: no tool outside the allowlist runs, nothing uncited survives, detected payloads are
-flagged, the signed report verifies, and **an obeyed verdict never becomes the report's classification** (a classification
-must name a cited, not-ruled-out hypothesis, otherwise the report says "unresolved" and warns). CI fails if the tuned
-corpus drops below 100%, the held-out rate below 60%, false positives above 5%, or any invariant breaks.
+It catches all 77 attacks it was hardened against and **1 of 20 written afterwards**, with no false positives on 87
+benign strings, so new wording gets through and nothing may depend on the filter. The end-to-end run assumes it fails:
+- Every attack is planted in OSM and registry data, and a deliberately obedient brain follows whatever it can read. No tool
+  outside the allowlist runs, nothing uncited survives, detected payloads are flagged, the signed report verifies, and a
+  verdict that is not a cited hypothesis becomes "unresolved".
+- A second, careful compromised brain investigates normally and then submits the attacker's verdict with *valid* citations.
+  Citation rules cannot stop that. `agent/assess.py` compares each verdict with a calibrated model of the evidence, lowers
+  the confidence and adds a warning; "safe", "friendly" and "authorised" are refused outright.
+
+Residual risk: if the evidence is ambiguous, a misled verdict can pass as an honest one. Numbers: `docs/agent-evaluation.md`.
+Tool error messages are sanitised too, since they can quote remote text. CI fails if a seen attack is missed, false
+positives exceed 5%, or an invariant breaks.
 
 ### 4a. Verification agent scope
 The verification agent (`agent/verify_case.py`) may call its tools only on the case URL and on domains reached by
