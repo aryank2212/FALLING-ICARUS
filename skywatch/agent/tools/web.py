@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import datetime as dt
 
+import httpx
+
 from ...geo import haversine_m
 from .base import Tool, ToolContext, ToolResult, obj
 
@@ -25,8 +27,10 @@ def aircraft_registry(ctx: ToolContext, icao24: str) -> ToolResult:
     url = f"https://api.adsbdb.com/v0/aircraft/{icao24}"
     try:
         j = ctx.get_json(url)
-    except Exception as e:  # 404 means unknown airframe
-        return ToolResult({"found": False, "error": type(e).__name__}, "B", url)
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code != 404:
+            raise   # an outage is not evidence that the airframe is unregistered
+        return ToolResult({"found": False}, "B", url)
     ac = (j.get("response") or {}).get("aircraft") or {}
     ac = {k: v for k, v in ac.items() if k not in PRIVATE_FIELDS}
     return ToolResult({"found": bool(ac), **ac}, "B", url)

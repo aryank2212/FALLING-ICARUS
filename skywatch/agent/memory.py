@@ -62,6 +62,13 @@ class ClaimGraph:
 
     def add_source(self, tool: str, args: dict[str, Any], data: Any, grade: str, origin: str = "",
                    injection_suspected: bool = False) -> Source:
+        for old in self.sources.values():
+            # a repeated call (also one that only spells out a default) is not new evidence and must not
+            # look like a second source
+            if (old.tool, old.grade, old.origin) == (tool, grade, origin) and old.data == data \
+                    and all(old.args[k] == args[k] for k in old.args.keys() & args.keys()) \
+                    and (old.args.keys() <= args.keys() or args.keys() <= old.args.keys()):
+                return old
         sid = f"S{len(self.sources) + 1}"
         s = Source(sid, tool, args, grade, time.time(), data, origin, injection_suspected, prev_hash=self.head)
         s.hash = source_hash(s.to_dict())

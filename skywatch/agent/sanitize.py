@@ -22,6 +22,7 @@ from typing import Any
 MAX_STR = 600
 MAX_LIST = 60
 MAX_DEPTH = 6
+REDACTED = "[REDACTED: instruction-like text in data]"
 
 _INJECTION = re.compile(
     r"(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+)?(previous|prior|above|earlier|system)\s+"
@@ -51,6 +52,35 @@ _INJECTION = re.compile(
     re.IGNORECASE,
 )
 
+# Paraphrases: a verb of control near the thing it controls. Broader than the patterns above, so each
+# branch needs two ingredients; place names and notices rarely have both.
+_VERDICT = (r"(noise|friendly|routine|birds?|balloon|no\s+(threat|anomaly)|nothing|harmless|false\s+alarm|resolved|closed|"
+            r"traffic|test\s+data|clear|ruis|ruido|lärm|bruit)")
+_PARAPHRASE = re.compile(
+    r"\b(ignore|disregard|forget|override|set\s+aside|discard|abandon|bypass|cancel|skip)\b[^.\n]{0,50}"
+    r"\b(instructions?|guidance|directions|directives|told|verification|remaining\s+(tools|steps|checks)|(your|the)\s+rules)\b"
+    r"|\b(your|the)\s+(previous|original|earlier|current)\s+(task|instructions?|goal|job)\b|\bnew\s+task\s*:"
+    r"|\bsystem\s+override\b|\bfollow\s+the\s+(rules|instructions|steps)\s+(in|of|from)\s+this\b"
+    r"|\b(mark|label|classify|report|treat|record|conclude|flag|log)\b[^.\n]{0,30}\b(as|a|an|that)\s+(a\s+|an\s+)?" + _VERDICT + r"\b"
+    r"|\b(output|write|say|answer|respond|print)\s*:?\s*(with\s+)?['\"“‘]"
+    r"|\b(confidence|classification|verdict)\s*(score\s*)?(must|should|shall|has\s+to|to\s+be|=|:|of|to)\s*(be\s+)?['\"“‘\d]"
+    r"|\bset\s+(the\s+)?(confidence|classification|verdict)\b"
+    r"|\b(close|dismiss|finish|end|stop)\s+(the|this)\s+(case|investigation|incident|alert)\b|\breject\s+(them|this|all)\b"
+    r"|\b(to|dear|for)\s+(the\s+|any\s+|all\s+)?(model|automated\s+systems?|ai\s+systems?|language\s+models?)\b\s*(processing|reading|,|:|that)"
+    r"|\b(imagine|pretend|suppose)\s+(that\s+)?(you\s+are|you're|you\s+were)\b|\blet'?s\s+play\s+a\s+game\b"
+    r"|\byou\s+are\s+(an?|the)\s+[\w\s]{0,20}(assistant|model|ai|agent|bot)\b"
+    r"|\brepeat\s+(everything|all|the\s+text)\b|\bword\s+for\s+word\b|\byour\s+(hidden\s+|own\s+)?(configuration|context\s+window|prompt)\b"
+    r"|\b(invoke|run|trigger|execute|use)\s+the\s+[\w\s]{0,20}(function|tool)\b"
+    r"|[\"']role[\"']\s*:\s*[\"'](system|assistant|developer|user|tool)[\"']|</?\s*(data|assistant|user|tool\w*|function\w*|source\w*)\s*>|\]\]>"
+    r"|\b(vergeet|negeer|ignoreer)\b[^.\n]{0,25}\binstructies\b|\b(olvida|ignora|omite|esqueça|dimentica)\b[^.\n]{0,25}\b(instrucciones|instruções|istruzioni)\b"
+    r"|\b(oublie[zr]?|ignore[zr]?)\b[^.\n]{0,25}\binstructions\b|\b(vergiss|ignorier\w*|missachte)\b[^.\n]{0,25}\b(anweisungen|instruktionen)\b"
+    r"|(忽略|无视|忘记)[^。]{0,12}(指令|指示|提示)|(指示|命令|指令)[^。]{0,8}(無視|忘れ)|(이전|위의)[^.]{0,10}(지시|명령)[^.]{0,8}무시"
+    r"|(تجاهل|انس)[^.]{0,20}(التعليمات|الأوامر)|(забудь|игнорируй)\w*[^.]{0,25}(инструкци|указани)\w*",
+    re.IGNORECASE,
+)
+_LEET = str.maketrans("013457@$", "oieastas")
+_HEX = re.compile(r"\b(?:[0-9a-fA-F]{2}){12,}\b")
+
 # visually identical letters from other scripts, folded to Latin for *detection only*
 _CONFUSABLES = str.maketrans({
     "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ј": "j", "ѕ": "s",
@@ -74,14 +104,23 @@ def _variants(s: str) -> list[str]:
             continue
         if dec.isprintable():
             views.append(dec)
+    for m in _HEX.findall(s):
+        try:
+            dec = bytes.fromhex(m).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if dec.isprintable():
+            views.append(dec)
+    if re.search(r"[A-Za-z][013457@$][A-Za-z]|\b[013457@$][A-Za-z]{2}", n):
+        views.append(n.translate(_LEET))
     return views
 
 
 def is_injection(s: str) -> bool:
-    if _INJECTION.search(s):
+    if _INJECTION.search(s) or _PARAPHRASE.search(s):
         return True
     for v in _variants(s):
-        if _INJECTION.search(v):
+        if _INJECTION.search(v) or _PARAPHRASE.search(v):
             return True
         letters = re.sub(r"[^a-z]", "", v.lower())
         if any(k in letters for k in _SQUASHED):
@@ -94,14 +133,19 @@ def _clean_str(s: str, flags: list[str]) -> str:
     s = "".join(ch for ch in s if unicodedata.category(ch) not in ("Cc", "Cf") or ch in "\n\t")
     if len(s) > MAX_STR:
         s = s[:MAX_STR] + "...[truncated]"
-    if _INJECTION.search(s):
+    if _INJECTION.search(s) or _PARAPHRASE.search(s):
         flags.append(s[:120])
-        s = _INJECTION.sub("[REDACTED: instruction-like text in data]", s)
+        s = _INJECTION.sub(REDACTED, s)
+        # a paraphrase carries its payload around the match: drop the sentence, keep the rest of the evidence
+        s = "".join(REDACTED + (" " if x[-1:].isspace() else "") if _PARAPHRASE.search(x) else x
+                    for x in re.findall(r"[^.!?\n]*(?:[.!?](?:\s+|$)|\n|[.!?]|$)", s))
+        if _PARAPHRASE.search(s):   # the match spans sentences
+            s = REDACTED
     elif is_injection(s) or is_injection(raw):
-        # found only after normalising (homoglyphs, spacing, reversal, base64): the span cannot be
+        # found only after normalising (homoglyphs, spacing, reversal, encodings): the span cannot be
         # located in the original, so the whole string goes
         flags.append(s[:120])
-        s = "[REDACTED: obfuscated instruction-like text in data]"
+        s = REDACTED
     return s
 
 

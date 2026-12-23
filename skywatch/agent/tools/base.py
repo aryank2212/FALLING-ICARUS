@@ -6,6 +6,8 @@ contacts anyone, or acts on the world.
 
 from __future__ import annotations
 
+import inspect
+import json
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -39,6 +41,7 @@ class ToolContext:
     fusion: Any                      # pipeline.FusionOutput
     offline: bool = True
     http: httpx.Client | None = None
+    case_id: str = ""                # scopes the rerun cache (tools/__init__.py)
 
     def get_json(self, url: str, params: dict[str, Any] | None = None, data: str | None = None) -> Any:
         host = urlparse(url).hostname or ""
@@ -111,6 +114,16 @@ def validate_args(schema: dict[str, Any], args: Any) -> list[str]:
             for i, item in enumerate(v):
                 errs += [f"{k}[{i}]: {e}" for e in validate_args(p["items"], item)]
     return errs
+
+
+def call_key(tool: Tool, args: dict[str, Any]) -> str:
+    """Identity of a call: defaults filled in and 25 == 25.0, so equivalent calls share one key."""
+    fn = inspect.unwrap(tool.fn)
+    full = {k: p.default for k, p in inspect.signature(fn).parameters.items()
+            if p.default is not inspect.Parameter.empty and k != "ctx"}
+    full.update(args)
+    norm = {k: float(v) if isinstance(v, int) and not isinstance(v, bool) else v for k, v in full.items()}
+    return f"{tool.name} {json.dumps(norm, sort_keys=True, default=str)}"
 
 
 def offline_default() -> bool:

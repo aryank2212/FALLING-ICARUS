@@ -110,6 +110,8 @@ skywatch eval-real --session data/runtime/s1
 # 3. Swap the brain
 SKYWATCH_BRAIN=gemini GEMINI_API_KEY=... skywatch investigate --online   # model chain: GEMINI_MODEL
 SKYWATCH_BRAIN=ollama OLLAMA_MODEL=qwen2.5:7b skywatch investigate
+skywatch investigate --record case.json && skywatch replay-case case.json --check   # re-run a case offline
+skywatch agent-bench --gate --jobs 4                                       # docs/agent-evaluation.md
 ```
 
 Self-signed cert for the phone node: `openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 30 -subj /CN=skywatch`.
