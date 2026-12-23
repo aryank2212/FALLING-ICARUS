@@ -69,7 +69,7 @@ class State:
         self.lock = threading.RLock()
         self.auto: Any = None               # live auto-investigation queue (dashboard/autoinvest.py)
         self.vision: dict[str, Any] = {}   # event_id -> keyframe result (perception/vision_link.py)
-        self.gateway = NodeGateway(stations={s.node_id: s for s in world.stations})
+        self.gateway = NodeGateway(stations={s.node_id: s for s in world.stations}, data_dir=data_dir)
         self.weather = (getattr(world, "context", None) or {}).get("weather")
         self.params = params.with_weather(self.weather)   # live node events are scored with it too
         # persistent clock beliefs for real nodes; never for synthetic replays (node ids repeat across scenarios)
@@ -127,7 +127,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
     app.state.sky = state
     if auth is None:
         auth = os.environ.get("SKYWATCH_AUTH", "") == "1"
-    install(app, Security(state.data_dir, auth))
+    install(app, Security(state.data_dir, auth, signing_key=state.signing_key))
     from .autoinvest import AutoConfig, AutoInvestigator
     state.auto = AutoInvestigator(state, brain_kind, AutoConfig.from_env())
     state.auto.consider(state.out.incidents, state.live)
@@ -162,10 +162,13 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
 
     @app.post("/api/fusion/rerun")
     async def rerun(req: Request) -> dict[str, Any]:
-        body = await req.json()
+        body = await _body(req, 100_000)
         allowed = {f.name for f in fields(FusionParams)}
         with state.lock:
             cur = state.out.params.to_dict()
+            for k, v in body.items():
+                if isinstance(cur.get(k), (bool, int, float)) and (not isinstance(v, (bool, int, float)) or not abs(v) < 1e12):
+                    raise HTTPException(400, f"'{k}' must be a finite number")
             # only real changes count, so resending unchanged sliders keeps the instant path
             changes = {k: v for k, v in body.items() if k in allowed and not isinstance(cur.get(k), dict)
                        and v != cur.get(k)}
@@ -236,7 +239,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
 
     @app.post("/api/feedback")
     async def feedback(req: Request) -> dict[str, Any]:
-        b = await req.json()
+        b = await _body(req, 100_000)
         verdict = b.get("verdict")
         if verdict not in ("confirm", "reject", "annotate"):
             raise HTTPException(400, "verdict must be confirm | reject | annotate")
@@ -269,7 +272,6 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
 
     async def _upload(req: Request) -> tuple[dict[str, Any], Path, Any]:
         import base64
-        import binascii
         import hashlib
 
         from ..agent.photo import PhotoSettings
@@ -279,7 +281,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
         try:
             b = json.loads(raw)
             data = base64.b64decode(str(b.get("image_b64", "")).split(",")[-1], validate=True)
-        except (json.JSONDecodeError, binascii.Error, ValueError):
+        except (AttributeError, RecursionError, ValueError):
             raise HTTPException(400, "send JSON with image_b64") from None
         if not _is_image(data):
             raise HTTPException(415, "JPEG, PNG or WebP only")
@@ -351,7 +353,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
             raise HTTPException(413, "request too large")
         try:
             b = json.loads(raw)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             raise HTTPException(400, "invalid JSON") from None
         if not isinstance(b, dict):
             raise HTTPException(400, "expected a JSON object")
@@ -477,7 +479,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
             raise HTTPException(413, "payload too large")
         try:
             payload = json.loads(raw)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             raise HTTPException(400, "invalid JSON") from None
         with state.lock:
             try:

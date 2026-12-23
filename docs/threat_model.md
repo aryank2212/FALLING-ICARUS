@@ -34,12 +34,17 @@ Everything that crosses a boundary is data. Nothing that crosses a boundary is a
 
 Mitigations (`ingest/node_protocol.py`):
 - HMAC-SHA256 per-node keys over canonical JSON; constant-time compare. Unsigned events are rejected unless `SKYWATCH_ALLOW_UNSIGNED=1` (local demos only).
-- Replay defences: ±120 s timestamp window, nonce cache, strictly increasing sequence numbers.
+- Keys are managed with `skywatch nodes add | rotate | revoke` (`ingest/node_keys.py`, a 0600 file). A rotated key keeps working for a
+  grace period (24 h by default); a revocation applies to the next event, without a restart. A damaged key file refuses every
+  event instead of falling back to older keys. The placeholder key that `.env.example` used to contain is refused.
+- Replay defences: ±120 s timestamp window, nonce cache, and a 64-wide sequence window per node and key that is stored on disk, so a
+  restart does not reopen it. A rejected event changes no state.
+- Flooding: at most 60 accepted events a minute per node (an honest node sends at most 20), plus a per-address limit.
 - Position fence: a node that "moves" more than 500 m from its first registered position is rejected.
 - Strict schema: probabilities must lie in [0,1] and sum to ~1, classes must be known, payloads and image crops are size-capped.
 - Physics as a second line: a node reporting events that no neighbour corroborates and that never match ADS-B shows up in `node_health` as a low matched fraction. The agent is told to treat single-node detections as weak.
 
-Residual risk: a stolen node key lets an attacker sign plausible events from that node's location. Rotate keys; corroboration across independent nodes is the real defence. Trust-on-first-use registration means the *first* position a new node reports is believed. Pre-register stations for anything serious.
+Residual risk: a stolen node key lets an attacker sign plausible events from that node's location. Rotate keys; corroboration across independent nodes is the real defence. Without `--lat/--lon` on `skywatch nodes add`, the *first* position a new node reports is believed. Pin positions for anything serious. Node keys are stored in plain text because HMAC needs them; anyone who can read the data directory can sign events.
 
 ### 2. Poisoned or adversarial audio
 *Goal: make the classifier report "drone" for a speaker playing drone sounds, or "bird" for a real drone.*
@@ -103,9 +108,15 @@ corpus drops below 100%, the held-out rate below 60%, false positives above 5%, 
   CSRF token. `--no-auth` off loopback prints a warning.
 - Always on: a same-origin check refuses state-changing requests from other sites (a page you browse cannot drive a dashboard
   on localhost), per-client token-bucket rate limits (login: 8 attempts per 5 minutes), and a hash-chained analyst audit log
-  of every change and every report or export read (`skywatch audit --verify`). Bodies are never logged.
+  of every change and every report or export read (`skywatch audit --verify`). Bodies are never logged. The newest entry is signed
+  with the installation key, so removing the end of the log or rebuilding the chain is detected too.
+- With login off, requests for a host name other than localhost, an IP address, this machine or `SKYWATCH_ALLOWED_HOSTS` are refused
+  (DNS rebinding), and API keys can only be changed from the same machine. `X-Forwarded-Host` is never trusted.
+- Bodies are cut off at a per-route limit while they arrive. Agent, OSINT and image requests have a tighter limit of 30 a minute.
+- Every response has a Content-Security-Policy (pages run only the scripts we ship, allowed by hash; no framing), `nosniff`, a referrer
+  policy and a permissions policy (microphone and position on `/node` only). Leaflet is pinned with an integrity hash.
 - Residual risk: one shared token means analysts are named, not individually authenticated; the name is self-declared. Sessions
-  live in memory (a restart logs everyone out). Put a real identity provider in front for multi-team use.
+  live in memory (a restart logs everyone out). Styles still need `unsafe-inline`. Someone who can read the signing key can forge the audit log.  Put a real identity provider in front for multi-team use.
 - Every string from data sources is HTML-escaped in the UI. Source details open via `textContent`, never `innerHTML` (XSS through OSM names or node IDs).
 - Feedback can *suggest* threshold changes but never applies them (`fusion/feedback.py`). Someone who floods "reject" cannot silently desensitise the system.
 - Request size caps on node events. Synthetic ground truth is stripped from every API response and from everything the agent sees (`test_state_hides_truth`, `test_agent_never_sees_ground_truth`).
@@ -154,4 +165,4 @@ Residual risk: an analyst can declare a private scene "public". The declaration 
 case (and in the audit log when login is on), the agent can still lock it, and the report is signed.
 
 ## Out of scope (acknowledged)
-- Physical tampering with nodes, supply-chain compromise of Python packages (pin and hash dependencies for deployment), compromise of the LLM provider, denial of service against public APIs.
+- Physical tampering with nodes, supply-chain compromise of Python packages (CI runs pip-audit, CodeQL and Dependabot, which find known problems only; pin and hash dependencies for deployment), compromise of the LLM provider, denial of service against public APIs.

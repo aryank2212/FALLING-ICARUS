@@ -21,6 +21,7 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 
+from ..security import write_private
 from . import RouteContext
 
 # name -> (secret?, label). Only these can be set.
@@ -67,11 +68,7 @@ def _persist(path: Path, updates: dict[str, str | None]) -> None:
         if k not in seen and v is not None:
             out.append(f"{k}={v}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(out) + "\n")
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+    write_private(path, "\n".join(out) + "\n")
 
 
 def register(app: Any, ctx: RouteContext) -> None:
@@ -91,7 +88,7 @@ def register(app: Any, ctx: RouteContext) -> None:
         import json
         try:
             body = json.loads(raw)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             raise HTTPException(400, "invalid JSON") from None
         if not isinstance(body, dict) or not body:
             raise HTTPException(400, "expected a non-empty object of {name: value}")
@@ -105,6 +102,7 @@ def register(app: Any, ctx: RouteContext) -> None:
             if not isinstance(value, str) or not _VALUE.match(value):
                 raise HTTPException(400, f"'{name}' must be a single-line string of at most 500 characters")
             updates[name] = value.strip()
+        req.state.audit_detail = "changed " + ", ".join(sorted(updates))   # names only, never values
         # apply live, then persist
         for k, v in updates.items():
             if v is None:

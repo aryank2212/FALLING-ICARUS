@@ -7,7 +7,7 @@
 // SKYWATCH server reachable from the node (https recommended; see README for certificate pinning)
 #define SERVER_URL "http://192.168.1.20:8000"
 
-// Must match an entry in the server's SKYWATCH_NODE_KEYS ("esp32-1:<this key>")
+// Printed on the server by: skywatch nodes add esp32-1 --lat <lat> --lon <lon>
 #define NODE_ID "esp32-1"
 #define NODE_KEY "change-me-to-a-long-random-string"
 
