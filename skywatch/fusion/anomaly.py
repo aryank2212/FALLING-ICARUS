@@ -41,51 +41,83 @@ class Incident:
         return asdict(self)
 
 
+def same_source(r: MatchResult, last: MatchResult, events: dict[str, AcousticEvent],
+                stations: dict[str, Station], window_s: float = 240.0) -> bool:
+    """Could one physically plausible source explain ``r`` and ``last`` (an incident's latest event)?"""
+    ev, st = events[r.event_id], stations[r.node_id]
+    lev, lst = events[last.event_id], stations[last.node_id]
+    dt = abs((ev.t_obs - st.clock_offset_s) - (lev.t_obs - lst.clock_offset_s))
+    if dt > window_s or r.acoustic_class != last.acoustic_class:
+        return False
+    if r.node_id == last.node_id:
+        return dt <= 120.0  # same node: repeated detections of a loitering source
+    dist = haversine_m(st.lat, st.lon, lst.lat, lst.lon)
+    vmax = MAX_SPEED.get(r.acoustic_class, 320.0)
+    # the source must be able to travel between the two stations' hearing areas
+    hear = HEAR_RADIUS.get(r.acoustic_class, 10_000.0)
+    return dist - 2 * hear <= vmax * max(dt, 1.0)
+
+
+def make_incident(incident_id: str, g: list[MatchResult], events: dict[str, AcousticEvent],
+                  stations: dict[str, Station]) -> Incident:
+    """Summarise one group of unknown events (in time order) as an incident."""
+    evs = [events[r.event_id] for r in g]
+    nodes = sorted({r.node_id for r in g})
+    corroborated = len(nodes) >= 2
+    pu = max(r.p_unknown for r in g)
+    pa = max(r.p_aircraft for r in g)
+    priority = round(min(1.0, pu * pa * (1.3 if corroborated else 1.0) + 0.05 * (len(g) - 1)), 3)
+    lat = sum(stations[n].lat for n in nodes) / len(nodes)
+    lon = sum(stations[n].lon for n in nodes) / len(nodes)
+    return Incident(
+        incident_id=incident_id, event_ids=[r.event_id for r in g], node_ids=nodes,
+        t_first=min(e.t_obs for e in evs), t_last=max(e.t_obs for e in evs),
+        acoustic_class=g[0].acoustic_class, max_p_unknown=round(pu, 4), corroborated=corroborated,
+        priority=priority, lat=lat, lon=lon)
+
+
 def build_incidents(results: list[MatchResult], events: dict[str, AcousticEvent],
                     stations: dict[str, Station], window_s: float = 240.0) -> list[Incident]:
     unknown = sorted((r for r in results if r.status == "unknown"),
                      key=lambda r: events[r.event_id].t_obs)
     groups: list[list[MatchResult]] = []
     for r in unknown:
-        ev, st = events[r.event_id], stations[r.node_id]
-        placed = False
-        for g in groups:
-            last = g[-1]
-            lev, lst = events[last.event_id], stations[last.node_id]
-            dt = abs((ev.t_obs - st.clock_offset_s) - (lev.t_obs - lst.clock_offset_s))
-            if dt > window_s or r.acoustic_class != last.acoustic_class:
-                continue
-            if r.node_id == last.node_id:
-                # same node: repeated detections of a loitering source
-                if dt <= 120.0:
-                    g.append(r)
-                    placed = True
-                    break
-                continue
-            dist = haversine_m(st.lat, st.lon, lst.lat, lst.lon)
-            vmax = MAX_SPEED.get(r.acoustic_class, 320.0)
-            # the source must be able to travel between the two stations' hearing areas
-            hear = HEAR_RADIUS.get(r.acoustic_class, 10_000.0)
-            if dist - 2 * hear <= vmax * max(dt, 1.0):
-                g.append(r)
-                placed = True
-                break
-        if not placed:
+        g = next((g for g in groups if same_source(r, g[-1], events, stations, window_s)), None)
+        if g is None:
             groups.append([r])
-
-    incidents = []
-    for i, g in enumerate(groups):
-        evs = [events[r.event_id] for r in g]
-        nodes = sorted({r.node_id for r in g})
-        corroborated = len(nodes) >= 2
-        pu = max(r.p_unknown for r in g)
-        pa = max(r.p_aircraft for r in g)
-        priority = round(min(1.0, pu * pa * (1.3 if corroborated else 1.0) + 0.05 * (len(g) - 1)), 3)
-        lat = sum(stations[n].lat for n in nodes) / len(nodes)
-        lon = sum(stations[n].lon for n in nodes) / len(nodes)
-        incidents.append(Incident(
-            incident_id=f"INC-{i + 1:04d}", event_ids=[r.event_id for r in g], node_ids=nodes,
-            t_first=min(e.t_obs for e in evs), t_last=max(e.t_obs for e in evs),
-            acoustic_class=g[0].acoustic_class, max_p_unknown=round(pu, 4), corroborated=corroborated,
-            priority=priority, lat=lat, lon=lon))
+        else:
+            g.append(r)
+    incidents = [make_incident(f"INC-{i + 1:04d}", g, events, stations) for i, g in enumerate(groups)]
     return sorted(incidents, key=lambda x: -x.priority)
+
+
+class IncidentIds:
+    """Keeps incident IDs attached to their events when a replay regroups them.
+
+    ``build_incidents`` numbers groups by position, so a threshold change would hand an ID that an
+    analyst, a report or an alert already refers to over to a different incident. The first grouping
+    keeps its positional IDs; afterwards a group keeps the ID of the earliest of its events that had
+    one, and new groups get numbers never used before.
+    """
+
+    def __init__(self) -> None:
+        self._by_event: dict[str, str] = {}
+        self._used: set[str] = set()
+        self._next = 1
+
+    def assign(self, incidents: list[Incident]) -> None:
+        taken: set[str] = set()
+        for inc in sorted(incidents, key=lambda i: i.t_first):
+            known = (self._by_event.get(e) for e in inc.event_ids)
+            iid = next((k for k in known if k and k not in taken), None)
+            if iid is None:
+                iid = inc.incident_id
+                while iid in self._used or iid in taken:
+                    iid = f"INC-{self._next:04d}"
+                    self._next += 1
+            inc.incident_id = iid
+            taken.add(iid)
+        self._used |= taken
+        for inc in incidents:
+            for e in inc.event_ids:
+                self._by_event[e] = inc.incident_id

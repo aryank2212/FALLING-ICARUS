@@ -80,5 +80,6 @@ def build_chains(results: list[MatchResult], tracks: dict[str, Track], stations:
                             [round(best[n].confidence, 4) for n in sorted(best)], round(combined, 4), missed))
         if len(best) >= 2:
             for r in best.values():
+                r.notes[:] = [n for n in r.notes if not n.startswith("chained across ")]  # rebuilt, not added again
                 r.notes.append(f"chained across {len(best)} stations; combined confidence {combined:.3f}")
     return sorted(chains, key=lambda c: -len(c.stations))

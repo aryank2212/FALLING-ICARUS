@@ -46,6 +46,15 @@ protocol in evaluation.md is how to find out by how much.
   few minutes apart look like one moving drone). The hearing-radius and max-speed checks
   reduce this but cannot eliminate it.
 
+## Live mode
+- Decisions, incidents and alerts come at least 135 s after the sound. A provisional decision can still change.
+- During an ADS-B outage a real unidentified object is only listed as `unscored`: no incident, no alert.
+- A phone keeps an event for 115 s. A longer loss of connection loses it, because the server refuses older events. The
+  ESP32 firmware does not retry at all.
+- The degraded-feed rule (under 30% of the usual aircraft count) is a guess to be tuned on real feeds, and needs three
+  days of polls before it applies.
+- One process, one SQLite file. The cost figures are from synthetic data, not a real deployment.
+
 ## Self-calibration
 - Needs several close, confident ADS-B passes per node, so it often abstains within a
   1-hour window. It only applies offsets that are statistically significant. With noisy

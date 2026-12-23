@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import bisect
 from dataclasses import asdict, dataclass, field
+from operator import attrgetter
 from typing import Any
 
 from .geo import bearing_deg, haversine_m
+
+_BY_TIME = attrgetter("t")
 
 # Acoustic classes the audio layer reports. Aircraft classes first.
 AIRCRAFT_CLASSES = ("jet", "prop", "helicopter", "drone")
@@ -80,8 +83,7 @@ class Track:
         if len(pts) == 1:
             p = pts[0]
             return p.lat, p.lon, p.alt_m
-        times = [p.t for p in pts]
-        i = bisect.bisect_left(times, t)
+        i = bisect.bisect_left(pts, t, key=_BY_TIME)  # O(log n): called hundreds of times per candidate
         i = min(max(i, 1), len(pts) - 1)
         a, b = pts[i - 1], pts[i]
         span = b.t - a.t

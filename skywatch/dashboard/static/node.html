@@ -89,10 +89,42 @@ async function send(e) {
     pos_acc_m: Math.round(pos.acc), audio: { duration_s: r1(e.end - e.start), snr_db: r1(e.peak - e.floor), rms_dbfs: r1(e.peak), band_db: e.bands } };
   const key = $("#key").value;
   if (key) payload.sig = await sign(payload, key);
-  const r = await fetch("/api/node/event", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-  const j = await r.json().catch(() => ({}));
-  log(r.ok ? `sent ${r1(e.end - e.start)} s event → ${j.status} (${j.acoustic_class}${j.icao24 ? ", " + j.icao24 : ""})` : `rejected: ${j.detail}`);
+  outbox.push({ t: payload.t, dur: payload.audio.duration_s, body: JSON.stringify(payload), tries: 0 });
+  pump();
 }
+
+// Events wait here until the server has answered. A retry sends the same signed bytes, which the server recognises,
+// so an event whose answer got lost is not counted twice. One at a time, in order: sequence numbers must increase.
+const outbox = [], GIVE_UP_S = 115;   // the server refuses events older than 120 s
+let pumping = false, wakeUp = null;
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  while (outbox.length) {
+    const m = outbox[0];
+    if (now() - m.t > GIVE_UP_S) {
+      outbox.shift(); log(`LOST: ${m.dur} s event could not be delivered within ${GIVE_UP_S} s (${m.tries} tries)`);
+      continue;
+    }
+    let r = null, j = {};
+    try {
+      r = await fetch("/api/node/event", { method: "POST", headers: { "Content-Type": "application/json" }, body: m.body,
+        signal: AbortSignal.timeout(15000) });
+      j = await r.json().catch(() => ({}));
+    } catch (_) { /* offline or timed out: retried below */ }
+    if (r && r.ok) {
+      outbox.shift(); log(`sent ${m.dur} s event → ${j.status} (${j.acoustic_class}${j.icao24 ? ", " + j.icao24 : ""})${m.tries ? ` after ${m.tries + 1} tries` : ""}`);
+    } else if (r && r.status < 500 && r.status !== 429 && r.status !== 408) {
+      outbox.shift(); log(`rejected: ${j.detail}`);   // the server will say the same again
+    } else {
+      const wait = Math.max(Math.min(30, 2 ** m.tries++), r ? +r.headers.get("Retry-After") || 0 : 0);
+      log(`${r ? "server error " + r.status : "no connection"}; ${outbox.length} event(s) waiting, retry in ${wait} s`);
+      await new Promise(res => { wakeUp = res; setTimeout(res, wait * 1000); });
+    }
+  }
+  pumping = false;
+}
+addEventListener("online", () => wakeUp && wakeUp());
 
 function tick() {
   analyser.getFloatTimeDomainData(window.td);
@@ -122,7 +154,7 @@ $("#go").onclick = async () => {
     buf = new Float32Array(analyser.frequencyBinCount); window.td = new Float32Array(analyser.fftSize);
     navigator.geolocation.watchPosition(p => { pos = { lat: p.coords.latitude, lon: p.coords.longitude, alt: p.coords.altitude, acc: p.coords.accuracy };
       $("#gps").textContent = Math.round(p.coords.accuracy) + " m"; }, e => log("GPS: " + e.message), { enableHighAccuracy: true });
-    await syncClock(); setInterval(syncClock, 300000);
+    await syncClock(); setInterval(() => syncClock().catch(() => log("clock sync failed; keeping the last offset")), 300000);
     timer = setInterval(tick, 250); running = true;
     $("#go").textContent = "Stop"; $("#go").classList.add("stop"); log("listening; warming up noise floor (10 s)");
   } catch (e) { log("cannot start: " + e.message); }
