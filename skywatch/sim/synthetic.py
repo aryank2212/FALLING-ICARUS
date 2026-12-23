@@ -49,6 +49,8 @@ class Scenario:
     hidden_tracks: list[Track] = field(default_factory=list)  # ground truth only, not ADS-B
     context: dict[str, Any] = field(default_factory=dict)
     true_clock_offsets: dict[str, float] = field(default_factory=dict)
+    # ground truth only: where spoofed ADS-B points really were, {icao24: [[t, lat, lon], ...]}
+    true_positions: dict[str, list[list[float]]] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -58,6 +60,7 @@ class Scenario:
             "events": [e.to_dict() for e in self.events],
             "hidden_tracks": [t.to_dict() for t in self.hidden_tracks],
             "context": self.context, "true_clock_offsets": self.true_clock_offsets,
+            "true_positions": self.true_positions,
         }
 
     @classmethod
@@ -65,7 +68,7 @@ class Scenario:
         return cls(d["seed"], d["t0"], d["duration_s"], [Station(**s) for s in d["stations"]],
                    [Track.from_dict(t) for t in d["tracks"]], [AcousticEvent.from_dict(e) for e in d["events"]],
                    [Track.from_dict(t) for t in d.get("hidden_tracks", [])], d.get("context", {}),
-                   d.get("true_clock_offsets", {}))
+                   d.get("true_clock_offsets", {}), d.get("true_positions", {}))
 
     def save(self, path: str | Path) -> None:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -142,6 +145,7 @@ def generate(seed: int = 7, n_adsb: int = 45, n_drones: int = 6, n_dark_heli: in
     # spoofed track: position jumps 25 km mid-track (GNSS spoofing signature)
     sp = tracks[0]
     mid = len(sp.points) // 2
+    true_positions = {sp.icao24: [[p.t, p.lat, p.lon] for p in sp.points[mid:mid + 12]]}
     for p in sp.points[mid:mid + 12]:
         p.lat, p.lon = destination(p.lat, p.lon, 45, 25_000)
     # jamming zone: 4 far-away aircraft with degraded integrity in one cell (no acoustic effect)
@@ -237,4 +241,4 @@ def generate(seed: int = 7, n_adsb: int = 45, n_drones: int = 6, n_dark_heli: in
         ],
         "registry": registry,
     }
-    return Scenario(seed, t0, duration_s, stations, tracks, events, hidden, context, true_offsets)
+    return Scenario(seed, t0, duration_s, stations, tracks, events, hidden, context, true_offsets, true_positions)

@@ -43,7 +43,8 @@ Thresholds are tuned on dev seeds and reported on 10 separate held-out seeds. **
 synthetic numbers.** The generator deliberately disagrees with the matcher's assumptions,
 but it is still a model. Read [docs/evaluation.md](docs/evaluation.md) for the full
 protocol, per-class tables and ablations, and [docs/limitations.md](docs/limitations.md)
-before trusting any of it. Reproduce with `skywatch eval`.
+before trusting any of it. Reproduce with `skywatch eval`. The same scenarios rendered to
+sound and run through the real event extractor are in [docs/audio-evaluation.md](docs/audio-evaluation.md).
 
 ## How it works
 
@@ -178,9 +179,9 @@ skywatch/
   agent/        brain.py · investigator.py · photo.py · memory.py · report.py · sanitize.py · tools/
   imaging/      core.py · clean.py (select, enhance, privacy) · sun.py
   dashboard/    app.py · static/index.html · static/node.html
-  sim/          synthetic.py
-  eval/         metrics.py · benchmark.py · gate.py (CI regression gate) · baseline.json
-docs/           architecture.md · threat_model.md · limitations.md · evaluation.md
+  sim/          synthetic.py · audio.py (renders a scenario to per-station WAVs)
+  eval/         metrics.py · benchmark.py · gate.py (CI regression gate) · baseline.json · audio_e2e.py
+docs/           architecture.md · threat_model.md · limitations.md · evaluation.md · audio-evaluation.md
 tests/          unit, adversarial, API and browser smoke tests (`pytest -q`, `tests/ui/smoke.mjs`)
 ```
 
