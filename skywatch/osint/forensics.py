@@ -65,7 +65,13 @@ def jpeg_quality(path: str | Path) -> tuple[int | None, bool | None, float | Non
     return best, errs[best] < 0.5, round(errs[best], 3)
 
 
+def _fit_block(a: np.ndarray, size: int) -> int:
+    """Shrink the block for images smaller than one block (thumbnails), never below 1 px."""
+    return max(1, min(size, a.shape[0], a.shape[1]))
+
+
 def _blocks(a: np.ndarray, size: int) -> np.ndarray:
+    size = _fit_block(a, size)
     h, w = (a.shape[0] // size) * size, (a.shape[1] // size) * size
     return a[:h, :w].reshape(h // size, size, w // size, size).mean(axis=(1, 3))
 
@@ -121,6 +127,7 @@ def ela(im: Image.Image, quality: int = 90, block: int = 16) -> tuple[dict[str, 
     im.save(buf, "JPEG", quality=quality)
     re = Image.open(io.BytesIO(buf.getvalue())).convert("RGB")
     diff = np.abs(np.asarray(im, dtype=float) - np.asarray(re, dtype=float)).mean(axis=2)
+    block = _fit_block(diff, block)
     bm = _blocks(diff, block)
     frac, z = _outliers(bm)
     hot = z > 3.5
@@ -151,6 +158,7 @@ def ela(im: Image.Image, quality: int = 90, block: int = 16) -> tuple[dict[str, 
 def noise_map(im: Image.Image, block: int = 32) -> tuple[dict[str, Any], Image.Image]:
     g = im.convert("L")
     resid = np.abs(np.asarray(g, dtype=float) - np.asarray(g.filter(ImageFilter.MedianFilter(3)), dtype=float))
+    block = _fit_block(resid, block)
     bm = _blocks(resid, block)
     frac, _ = _outliers(bm)
     return ({"block": block, "median_residual": round(float(np.median(bm)), 3), "outlier_block_fraction": round(frac, 4)},

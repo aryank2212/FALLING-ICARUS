@@ -110,6 +110,33 @@ def test_extract_events_finds_bursts():
     assert abs(evs[0].t_obs - 1033) < 2 and abs(evs[1].t_obs - 1083) < 2
 
 
+def _flyover_level_db(t, t_cpa, cpa_m, speed, peak_db):
+    """Spherical spreading only: the slow swell of an aircraft pass."""
+    return peak_db - 10 * np.log10(1 + ((t - t_cpa) * speed / cpa_m) ** 2)
+
+
+def test_extract_events_finds_slow_overlapping_flyovers():
+    # Two overlapping passes two minutes apart, each within 6 dB of its peak for over a minute.
+    # A 60 s rolling-median floor rises with such a swell and missed both.
+    sr = 8000
+    rng = np.random.default_rng(1)
+    n = sr * 900
+    t = np.arange(n) / sr
+    lvl = 10 * np.log10(10 ** (_flyover_level_db(t, 400, 3000, 120, 18) / 10)
+                        + 10 ** (_flyover_level_db(t, 530, 2000, 100, 15) / 10) + 1)
+    x = (0.003 * rng.normal(0, 1, n) * 10 ** (lvl / 20)).astype(np.float32)
+    evs = extract_events(x, sr, "rec", t0=0.0, backend="bands")
+    assert len(evs) == 2
+    assert abs(evs[0].t_obs - 400) < 6 and abs(evs[1].t_obs - 530) < 6
+    assert evs[0].snr_db > 12 and evs[0].duration_s > 20
+
+
+def test_extract_events_quiet_recording_has_none():
+    sr = 8000
+    x = np.random.default_rng(2).normal(0, 0.01, sr * 600).astype(np.float32)
+    assert extract_events(x, sr, "rec", t0=0.0, backend="bands") == []
+
+
 def test_trigger_gating():
     st = Station("n", 52, 5)
     ev = AcousticEvent("e", "n", 100.0, {"jet": 0.9, "wind": 0.1})
