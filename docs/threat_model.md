@@ -70,7 +70,10 @@ Mitigations (`agent/sanitize.py`, `agent/investigator.py`, `agent/report.py`):
 - **Capability limits matter most.** The agent's tools are read-only. No tool moves a sensor, sends a message, writes files outside the report store, or reaches a host off the allowlist (`agent/tools/base.py: ALLOWED_HOSTS`). Redirects are not followed.
 - Tool arguments are schema-validated, and unknown tools are refused.
 - Citations are enforced in code: a claim citing a non-existent source is dropped and listed under "rejected". The agent cannot cite its way out of the source log.
-- Step budget (20), and a fail-closed minimal report if the brain errors or never submits.
+- Per-case budget (`agent/budget.py`): 20 brain turns, 40 tool calls, 600 s per case and 60 s per tool call by
+  default. When it runs out the brain gets one final turn in which only its report is accepted, then the
+  fail-closed minimal report applies, as it does if the brain errors or never submits. Only read-only tools run
+  in parallel, results are logged in request order, and at most 2 requests go to a public API host at once.
 
 Residual risk: an injection that slips past the regex can still bias the model's *reasoning* within the cited evidence. The human reviewer and the visible source log are the backstop. Tests: `tests/test_agent.py::test_prompt_injection_in_tool_data_is_flagged`, `test_uncited_report_is_bounced_then_stripped`, `test_unknown_tools_and_bad_args_are_refused`.
 

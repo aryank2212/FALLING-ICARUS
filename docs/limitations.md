@@ -62,6 +62,9 @@ protocol in evaluation.md is how to find out by how much.
 - LLM investigations are slow: about 7.5 minutes for that incident with a thinking model, versus
   milliseconds for the scripted brain. Free-tier quotas for Pro-class models run out quickly; the
   fallback chain moves to the next model instead of waiting.
+- Every case now has a budget (40 tool calls, 600 s by default) and lookups the brain requests together
+  run in parallel. That bounds the worst case and cuts tool waiting, but the 7.5-minute figure has not
+  been re-measured with a live LLM, and a model that asks for one tool per turn gains little.
 - Local Qwen via Ollama is wired but has not been run here.
 - Prompt-injection filtering is a regex plus capability limits. It is defence in depth,
   not a proof.
