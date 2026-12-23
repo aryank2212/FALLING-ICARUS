@@ -3,8 +3,8 @@
 import base64
 import hashlib
 import json
-import re
 import time
+from html.parser import HTMLParser
 
 import pytest
 from fastapi.testclient import TestClient
@@ -87,19 +87,38 @@ def test_security_headers_everywhere(client):
     assert "microphone=()" in client.get("/").headers["permissions-policy"]
 
 
+class _Page(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self.scripts, self.handlers, self.external, self._in = [], [], [], False
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        self.handlers += [k for k in a if k.startswith("on")]          # inline handlers would be blocked
+        if tag in ("script", "link") and (a.get("src") or a.get("href") or "").startswith("https:"):
+            self.external.append(a)
+        self._in = tag == "script" and "src" not in a
+
+    def handle_endtag(self, tag):
+        self._in = False
+
+    def handle_data(self, data):
+        if self._in:
+            self.scripts.append(data)
+
+
 @pytest.mark.parametrize("path", ["/", "/node", "/login"])
 def test_csp_allows_exactly_the_shipped_inline_scripts(client, path):
     r = client.get(path)
     csp = r.headers["content-security-policy"]
     script_src = next(d for d in csp.split("; ") if d.startswith("script-src "))
     assert "unsafe" not in script_src
-    scripts = re.findall(r"<script>(.*?)</script>", r.text, re.S)
-    assert scripts
-    for s in scripts:
+    page = _Page()
+    page.feed(r.text)
+    assert page.scripts and not page.handlers
+    for s in page.scripts:
         assert "'sha256-" + base64.b64encode(hashlib.sha256(s.encode()).digest()).decode() + "'" in script_src
-    assert not re.search(r"<[^>]+\son[a-z]+\s*=\s*[\"']", re.sub(r"<script>.*?</script>", "", r.text, flags=re.S))
-    for tag in re.findall(r"<(?:script|link)[^>]+https://[^>]+>", r.text):
-        assert "integrity=" in tag, tag
+    assert all("integrity" in attrs for attrs in page.external)
 
 
 def test_expensive_actions_have_their_own_limit(client):

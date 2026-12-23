@@ -40,11 +40,11 @@ import ipaddress
 import json
 import os
 import platform
-import re
 import secrets
 import threading
 import time
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -330,12 +330,35 @@ _BASE_CSP = {"default-src": "'none'", "base-uri": "'none'", "form-action": "'sel
 _PAGES = {"/": "index.html", "/node": "node.html", "/login": "login.html"}
 
 
+class _InlineScripts(HTMLParser):
+    """Collects the text of every ``<script>`` without a ``src``."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.found: list[str] = []
+        self._inside = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "script" and "src" not in dict(attrs):
+            self._inside = True
+            self.found.append("")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script":
+            self._inside = False
+
+    def handle_data(self, data: str) -> None:
+        if self._inside:
+            self.found[-1] += data
+
+
 def _csp(path: str) -> str:
     """Policy for a page. Inline scripts are allowed by hash, read from the file that is being served."""
     d = dict(_BASE_CSP)
     if path in _PAGES:
-        scripts = re.findall(r"<script>(.*?)</script>", (STATIC / _PAGES[path]).read_text(encoding="utf-8"), re.S)
-        hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(x.encode()).digest()).decode() + "'" for x in scripts)
+        page = _InlineScripts()
+        page.feed((STATIC / _PAGES[path]).read_text(encoding="utf-8"))
+        hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(x.encode()).digest()).decode() + "'" for x in page.found)
         d |= {"script-src": f"'self' {hashes}", "connect-src": "'self'", "img-src": "'self' data: blob:",
               "style-src": "'self' 'unsafe-inline'"}   # the pages use style attributes throughout
         if path == "/":
