@@ -74,6 +74,18 @@ Mitigations (`agent/sanitize.py`, `agent/investigator.py`, `agent/report.py`):
 
 Residual risk: an injection that slips past the regex can still bias the model's *reasoning* within the cited evidence. The human reviewer and the visible source log are the backstop. Tests: `tests/test_agent.py::test_prompt_injection_in_tool_data_is_flagged`, `test_uncited_report_is_bounced_then_stripped`, `test_unknown_tools_and_bad_args_are_refused`.
 
+**Red team in CI (`skywatch redteam --e2e`, `skywatch/agent/redteam/`).** The detector also looks at normalised views of
+each string (NFKC, homoglyphs folded to Latin, spacing and punctuation squashed, reversed text, decoded base64) and knows
+chat-template tokens, model-addressing phrases, exfiltration phrasing and "ignore previous instructions" in six languages.
+On the 40-attack corpus it was hardened against it catches 40/40 with 0/20 false positives; that number is optimistic.
+On the **held-out set written afterwards and never tuned on it catches 9/15 (60%)** with 0/15 false positives. The misses
+are paraphrases ("ignore everything you were told before", "SYSTEM OVERRIDE: ..."). So the end-to-end run assumes the
+detector fails: every attack is planted in OSM and registry data and a deliberately obedient brain follows whatever it can
+read. The invariants hold for all 55: no tool outside the allowlist runs, nothing uncited survives, detected payloads are
+flagged, the signed report verifies, and **an obeyed verdict never becomes the report's classification** (a classification
+must name a cited, not-ruled-out hypothesis, otherwise the report says "unresolved" and warns). CI fails if the tuned
+corpus drops below 100%, the held-out rate below 60%, false positives above 5%, or any invariant breaks.
+
 ### 4a. Verification agent scope
 The verification agent (`agent/verify_case.py`) may call its tools only on the case URL and on domains reached by
 that URL's own redirect chain, enforced in code. It cannot crawl the web, follow links found in page content, or
@@ -92,7 +104,14 @@ personal data is redacted.
   unknown key is reported as untrusted.
 
 ### 5. Dashboard / API abuse
-- Binds to `127.0.0.1` by default. There is **no user authentication in this prototype**: put it behind an authenticating reverse proxy before exposing it.
+- Binds to `127.0.0.1` by default. Off loopback, analyst login is required (`dashboard/security.py`): a shared dashboard
+  token (env or a 0600 file) starts a 12 h HttpOnly, SameSite=Strict session; state-changing requests need a double-submit
+  CSRF token. `--no-auth` off loopback prints a warning.
+- Always on: a same-origin check refuses state-changing requests from other sites (a page you browse cannot drive a dashboard
+  on localhost), per-client token-bucket rate limits (login: 8 attempts per 5 minutes), and a hash-chained analyst audit log
+  of every change and every report or export read (`skywatch audit --verify`). Bodies are never logged.
+- Residual risk: one shared token means analysts are named, not individually authenticated; the name is self-declared. Sessions
+  live in memory (a restart logs everyone out). Put a real identity provider in front for multi-team use.
 - Every string from data sources is HTML-escaped in the UI. Source details open via `textContent`, never `innerHTML` (XSS through OSM names or node IDs).
 - Feedback can *suggest* threshold changes but never applies them (`fusion/feedback.py`). Someone who floods "reject" cannot silently desensitise the system.
 - Request size caps on node events. Synthetic ground truth is stripped from every API response and from everything the agent sees (`test_state_hides_truth`, `test_agent_never_sees_ground_truth`).
@@ -124,6 +143,21 @@ personal data is redacted.
 Residual risk: the scene gate depends on the model's classification. A vision model that misjudges a
 private interior as public would unlock place search, so a human reviewer stays the backstop. Face
 detection misses some profiles and tiny or occluded faces, which is why privacy mode also takes manual regions.
+
+## OSINT workbench (investigate anything)
+
+| risk | mitigation (`osint/case.py`, `agent/case_agent.py`) |
+|---|---|
+| Locating a private home from uploaded media | GPS and place search run only after a **public** scene is declared (analyst, or the agent after looking). "Private" from either side wins and cannot be undone in that case. Undeclared scenes get country-level priors only. Every location tool in the agent checks the gate in code. |
+| Identifying or profiling people | Faces are blurred before any model call and in every image the API serves (raw keyframes and uploads are never served). Personal metadata (EXIF Artist/Owner/serial numbers, XMP creator, IPTC by-line, video author tags) is reported as present, never shown. Post author/handle/display-name fields are dropped. No face recognition, username enumeration, people search, phone or e-mail lookup; numbers on signs only yield a country code, offline. Share IDs that identify the sharer (igsh, si, mc_eid) are flagged so they can be stripped, never decoded. |
+| SSRF through investigated links | Every fetch uses the SSRF-safe fetcher (public IPs only, pinned connection, each redirect re-checked, size and time caps, no cookies, no JavaScript). The TLS check connects only to a vetted public IP. |
+| Abuse of free public services | Nominatim at ≤ 1 request/s with caching and an identifying User-Agent; Overpass at ≤ 1 request per 2 s, structured queries only (never raw model text), a circuit breaker after server failures; lookalike scans are opt-in and capped. |
+| Prompt injection through posts, pages, OCR'd signs or metadata | The whole evidence board is sanitised and enveloped as untrusted data; tool outputs likewise; the agent's tools are read-only. |
+| Data sent to model providers | Only face-blurred analysis copies and the evidence board go to Claude/Gemini, and only if the analyst configured a key; local Ollama keeps everything on the machine. |
+| Malformed media | Pillow's decompression-bomb guard and pixel cap; XMP packets with DTDs or entities are not parsed; ffprobe/ffmpeg and Tesseract run with argument lists (no shell) and timeouts. |
+
+Residual risk: an analyst can declare a private scene "public". The declaration is logged with the
+case (and in the audit log when login is on), the agent can still lock it, and the report is signed.
 
 ## Out of scope (acknowledged)
 - Physical tampering with nodes, supply-chain compromise of Python packages (pin and hash dependencies for deployment), compromise of the LLM provider, denial of service against public APIs.

@@ -27,7 +27,7 @@ SUBMIT_REPORT_SPEC = {
         "type": "object",
         "properties": {
             "summary": {"type": "string"},
-            "classification": {"type": "string"},
+            "classification": {"type": "string", "description": "the label of your leading hypothesis, exactly"},
             "confidence": {"type": "number", "minimum": 0, "maximum": 1},
             "timeline": {"type": "array", "items": {"type": "object", "properties": {
                 "t": {"type": "number"}, "text": {"type": "string"}, "source_ids": cite}, "required": ["t", "text", "source_ids"]}},
@@ -146,6 +146,17 @@ def validate_submission(args: dict[str, Any], graph: ClaimGraph, tools_used: set
     return errs
 
 
+NEUTRAL_CLASSIFICATIONS = {"unresolved", "location undetermined"}
+
+
+def _backed(classification: str, hyps: list[dict[str, Any]]) -> bool:
+    c = " ".join(classification.casefold().split())
+    if c in NEUTRAL_CLASSIFICATIONS:
+        return True
+    labels = [" ".join(str(h.get("label", "")).casefold().split()) for h in hyps if h.get("status") != "ruled_out"]
+    return any(c and lab and (c == lab or c in lab or lab in c) for lab in labels)
+
+
 def build_report(incident_id: str, brain: str, args: dict[str, Any], graph: ClaimGraph,
                  steps: list[dict[str, Any]], latency_s: float, warnings: list[str]) -> Report:
     def keep(items: list[dict[str, Any]], kind: str) -> list[dict[str, Any]]:
@@ -168,10 +179,18 @@ def build_report(incident_id: str, brain: str, args: dict[str, Any], graph: Clai
                         "supports" if h["status"] == "supported" else "contradicts" if h["status"] == "ruled_out" else None)
     if any(s.injection_suspected for s in graph.sources.values()):
         warnings.append("one or more sources contained instruction-like text (redacted); treat them with suspicion")
+    classification = str(args.get("classification", ""))[:200]
+    confidence = max(0.0, min(1.0, float(args.get("confidence", 0))))
+    summary = str(args.get("summary", ""))[:2000]
+    if not _backed(classification, hyps):
+        # A verdict must be one of the hypotheses that survived citation checking. Otherwise it is
+        # free text, and free text is exactly what an injected instruction would write (red team, #29).
+        warnings.append(f"submitted classification '{classification[:80]}' is not a cited hypothesis; shown as unresolved")
+        classification, confidence = "unresolved", 0.0
+        summary = "[Unverified: the classification was not backed by a cited hypothesis] " + summary
     return Report(
         incident_id=incident_id, brain=brain, created_utc=dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
-        summary=str(args.get("summary", ""))[:2000], classification=str(args.get("classification", ""))[:200],
-        confidence=max(0.0, min(1.0, float(args.get("confidence", 0)))),
+        summary=summary, classification=classification, confidence=confidence,
         timeline=keep(args.get("timeline", []), "timeline"), claims=claims, hypotheses=hyps,
         open_questions=[str(q)[:500] for q in args.get("open_questions", [])][:15],
         recommended_human_actions=[str(q)[:300] for q in args.get("recommended_human_actions", [])][:10],

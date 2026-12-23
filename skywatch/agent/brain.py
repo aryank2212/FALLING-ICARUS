@@ -1,7 +1,10 @@
 """Brain interface: the swappable reasoning model behind the investigator.
 
 * GeminiBrain:   Gemini API (free tier), native function calling.
-* OllamaBrain:   local model via Ollama (e.g. qwen2.5 / qwen3; use a tool-calling model).
+* ClaudeBrain:   Anthropic Messages API, native tool use and vision.
+* OllamaBrain:   local model via Ollama; picks the best installed model, falls back to a JSON-in-text
+                 tool protocol for models without tool calling, and pairs text-only models with a
+                 local vision helper (``ollama_describe``).
 * ScriptedBrain: deterministic, offline, no model. Runs the same tools and the
                  same report contract, so the demo and the tests need no API key.
 
@@ -50,7 +53,7 @@ def _post_with_retry(client: httpx.Client, url: str, retries: int = 4, **kw: Any
     delay = 2.0
     for attempt in range(retries + 1):
         r = client.post(url, **kw)
-        if r.status_code in (429, 500, 502, 503, 504) and attempt < retries:
+        if r.status_code in (429, 500, 502, 503, 504, 529) and attempt < retries:  # 529: Anthropic overloaded
             time.sleep(delay)
             delay *= 2
             continue
@@ -192,36 +195,274 @@ class GeminiBrain(Brain):
         raise RuntimeError("no Gemini model available: " + "; ".join(errors))
 
 
+DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
+
+
+class ClaudeBrain(Brain):
+    """Anthropic Messages API with native tool use and vision (images in user turns and in tool results).
+
+    ANTHROPIC_API_KEY (required) and ANTHROPIC_MODEL (default claude-opus-5-5; claude-sonnet-5-5 is
+    cheaper). Assistant turns are replayed verbatim from the raw response so tool_use ids line up.
+    """
+    name = "claude"
+
+    def __init__(self, model: str | None = None, api_key: str | None = None, max_tokens: int = 8192):
+        self.api_key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
+        if not self.api_key:
+            raise RuntimeError("ANTHROPIC_API_KEY is not set (put it in .env, never in code)")
+        self.model = model or os.environ.get("ANTHROPIC_MODEL") or DEFAULT_CLAUDE_MODEL
+        self.max_tokens = max_tokens
+        self.base = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/")
+        self.client = httpx.Client(timeout=300.0)
+        self.usage = {"input_tokens": 0, "output_tokens": 0}
+        self.name = "claude:unanswered"
+
+    @staticmethod
+    def _img(im: dict[str, str]) -> dict[str, Any]:
+        return {"type": "image", "source": {"type": "base64", "media_type": im.get("mime", "image/jpeg"), "data": im["b64"]}}
+
+    def _messages(self, history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        results: list[dict[str, Any]] = []
+
+        def add_user(blocks: list[dict[str, Any]]) -> None:
+            if out and out[-1]["role"] == "user":
+                out[-1]["content"].extend(blocks)   # consecutive user content goes in one turn
+            else:
+                out.append({"role": "user", "content": blocks})
+
+        def flush() -> None:
+            if results:
+                add_user(list(results))
+                results.clear()
+
+        for m in history:
+            if m["role"] == "tool":
+                content: list[dict[str, Any]] = [{"type": "text", "text": json.dumps(m["content"], default=str)[:100_000]}]
+                for im in m.get("images", []):
+                    content += [{"type": "text", "text": f"[image {im.get('label', '')}]"}, self._img(im)]
+                results.append({"type": "tool_result", "tool_use_id": m["call_id"], "content": content})
+                continue
+            flush()
+            if m["role"] == "user":
+                blocks: list[dict[str, Any]] = [{"type": "text", "text": m["text"]}]
+                for im in m.get("images", []):
+                    blocks += [{"type": "text", "text": f"[image {im.get('label', '')}]"}, self._img(im)]
+                add_user(blocks)
+            elif m["role"] == "assistant":
+                raw = m.get("raw")
+                if isinstance(raw, dict) and raw.get("provider") == "anthropic" and raw.get("content"):
+                    content = raw["content"]
+                else:
+                    content = ([{"type": "text", "text": m["text"]}] if m.get("text") else []) + \
+                              [{"type": "tool_use", "id": c.id, "name": c.name, "input": c.args} for c in m.get("tool_calls", [])]
+                out.append({"role": "assistant", "content": content or [{"type": "text", "text": "(no text)"}]})
+        flush()
+        return out
+
+    def next(self, system: str, history: list[dict[str, Any]], tools: list[dict[str, Any]]) -> BrainTurn:
+        body = {"model": self.model, "max_tokens": self.max_tokens, "system": system, "messages": self._messages(history),
+                "tools": [{"name": t["name"], "description": t.get("description", "")[:1024],
+                           "input_schema": t.get("parameters") or {"type": "object", "properties": {}}} for t in tools]}
+        r = _post_with_retry(self.client, f"{self.base}/v1/messages", json=body,
+                             headers={"x-api-key": self.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
+        j = r.json()
+        for k in self.usage:
+            self.usage[k] += int((j.get("usage") or {}).get(k, 0) or 0)
+        blocks = j.get("content") or []
+        text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text") or None
+        calls = [ToolCall(b["id"], b["name"], b.get("input") or {}) for b in blocks if b.get("type") == "tool_use"]
+        self.name = f"claude:{j.get('model', self.model)}"
+        return BrainTurn(text, calls, raw={"provider": "anthropic", "content": blocks, "stop_reason": j.get("stop_reason")})
+
+
+# preference when choosing an installed Ollama model automatically (vision + tool calling first)
+OLLAMA_PREFERENCE = ("qwen3-vl", "qwen2.5vl", "qwen2.5-vl", "gemma3", "llama4", "mistral-small3", "llama3.2-vision", "minicpm-v",
+                     "llava", "moondream", "qwen3", "qwen2.5", "llama3")
+
+
+def ollama_models(host: str | None = None, timeout: float = 3.0) -> list[dict[str, Any]]:
+    host = (host or os.environ.get("OLLAMA_HOST", "http://localhost:11434")).rstrip("/")
+    r = httpx.get(f"{host}/api/tags", timeout=timeout)
+    r.raise_for_status()
+    out = []
+    for m in r.json().get("models", []):
+        caps = set(m.get("capabilities") or [])
+        if not caps:  # older servers: ask per model
+            try:
+                caps = set(httpx.post(f"{host}/api/show", json={"model": m["name"]}, timeout=timeout).json().get("capabilities") or [])
+            except (httpx.HTTPError, ValueError):
+                caps = set()
+        if "embedding" in caps and "completion" not in caps:
+            continue
+        out.append({"name": m["name"], "vision": "vision" in caps, "tools": "tools" in caps, "caps": caps,
+                    "params": (m.get("details") or {}).get("parameter_size"), "size_gb": round(m.get("size", 0) / 1e9, 1)})
+    return out
+
+
+def pick_ollama_model(models: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The model that drives the investigation: tool calling matters more than vision (a separate
+    vision helper can describe images); tiny models last."""
+    def rank(m: dict[str, Any]) -> tuple[int, int]:
+        fam = next((i for i, p in enumerate(OLLAMA_PREFERENCE) if m["name"].startswith(p)), len(OLLAMA_PREFERENCE))
+        tiny = m["name"].startswith("moondream")
+        return (0 if m["vision"] and m["tools"] else 1 if m["tools"] else 2 if m["vision"] and not tiny else 3, fam)
+    return min(models, key=rank) if models else None
+
+
+VISION_PREFERENCE = ("qwen3-vl", "qwen2.5vl", "qwen2.5-vl", "gemma3", "llama3.2-vision", "minicpm-v", "llava", "moondream")
+
+
+def pick_vision_helper(models: list[dict[str, Any]]) -> dict[str, Any] | None:
+    vis = [m for m in models if m["vision"]]
+    return min(vis, key=lambda m: next((i for i, p in enumerate(VISION_PREFERENCE) if m["name"].startswith(p)), 99)) if vis else None
+
+
+def ollama_describe(image_b64: str, question: str, model: str | None = None, host: str | None = None, timeout: float = 180.0) -> str:
+    """Ask a local vision model one question about one image (used when the main brain cannot see)."""
+    host = (host or os.environ.get("OLLAMA_HOST", "http://localhost:11434")).rstrip("/")
+    if not model:
+        h = pick_vision_helper(ollama_models(host))
+        if not h:
+            raise RuntimeError("no local vision model installed (e.g. ollama pull qwen2.5vl:7b)")
+        model = h["name"]
+    r = httpx.post(f"{host}/api/generate", json={"model": model, "prompt": question[:1000], "images": [image_b64], "stream": False,
+                                                  "options": {"temperature": 0.1, "num_predict": 300}}, timeout=timeout)
+    r.raise_for_status()
+    return f"[{model}] " + (r.json().get("response") or "").strip()[:1500]
+
+
+TEXT_TOOL_PROTOCOL = """
+TOOLS. You call tools by replying with ONLY one JSON object and nothing else:
+{"tool": "<tool name>", "arguments": { ... }}
+Call one tool per reply. You will get the result back, then continue. Available tools:
+"""
+
+
+def _first_json_object(text: str) -> dict[str, Any] | None:
+    """The first balanced {...} in a reply that parses as JSON (models wrap calls in prose or code fences)."""
+    for start in [i for i, ch in enumerate(text) if ch == "{"][:20]:
+        depth, in_str, esc = 0, False, False
+        for j in range(start, len(text)):
+            ch = text[j]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+            elif ch == '"':
+                in_str = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        obj = json.loads(text[start:j + 1])
+                    except json.JSONDecodeError:
+                        break
+                    return obj if isinstance(obj, dict) else None
+    return None
+
+
+def parse_text_tool_call(text: str, tool_names: set[str]) -> ToolCall | None:
+    obj = _first_json_object(text or "")
+    if not obj:
+        return None
+    name = obj.get("tool") or obj.get("name") or (obj.get("function") or {}).get("name")
+    args = obj.get("arguments", obj.get("args", obj.get("parameters", (obj.get("function") or {}).get("arguments", {}))))
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except json.JSONDecodeError:
+            args = {}
+    if name not in tool_names or not isinstance(args, dict):
+        return None
+    return ToolCall(uuid.uuid4().hex[:8], name, args)
+
+
 class OllamaBrain(Brain):
+    """Local model via Ollama. Picks the best installed model when OLLAMA_MODEL is unset (vision and
+    tool calling first). Models without native tool calling (many vision models) use a JSON-in-text
+    protocol instead, so they can still drive the investigation. The context window is raised from
+    Ollama's small default (OLLAMA_NUM_CTX, default 16384): a truncated history is the most common
+    reason local agents lose track and never submit a report. A text-only model gets a local vision
+    helper (OLLAMA_VISION_MODEL, or the best installed vision model) through the describe_image tool."""
     name = "ollama"
 
     def __init__(self, model: str | None = None, host: str | None = None):
-        self.model = model or os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
         self.host = (host or os.environ.get("OLLAMA_HOST", "http://localhost:11434")).rstrip("/")
-        self.client = httpx.Client(timeout=300.0)
-        self.name = "ollama:unanswered"  # set to the model once it has actually answered
+        self.client = httpx.Client(timeout=600.0)
+        self.native_tools = True
+        self.vision = True
+        wanted = model or os.environ.get("OLLAMA_MODEL")
+        try:
+            models = ollama_models(self.host)
+        except (httpx.HTTPError, ValueError) as e:
+            raise RuntimeError(f"Ollama is not reachable at {self.host}: {type(e).__name__}") from None
+        info = next((m for m in models if m["name"] == wanted or m["name"].split(":")[0] == wanted), None) if wanted else pick_ollama_model(models)
+        if wanted and info is None:
+            raise RuntimeError(f"Ollama model '{wanted}' is not installed (ollama pull {wanted})")
+        if info is None:
+            raise RuntimeError("no chat model installed in Ollama (e.g. ollama pull qwen2.5vl:7b)")
+        self.model = info["name"]
+        self.native_tools, self.vision = bool(info["tools"]), bool(info["vision"])
+        self.num_ctx = int(os.environ.get("OLLAMA_NUM_CTX", "12288"))
+        self.thinking: bool | None = (os.environ.get("OLLAMA_THINK", "0") == "1") if "thinking" in info.get("caps", set()) else None
+        helper = pick_vision_helper(models) if not self.vision else None
+        self.vision_helper = (os.environ.get("OLLAMA_VISION_MODEL") or (helper["name"] if helper else None)) if not self.vision else None
+        self.name = "ollama:unanswered"
 
-    def next(self, system: str, history: list[dict[str, Any]], tools: list[dict[str, Any]]) -> BrainTurn:
+    def _msgs(self, system: str, history: list[dict[str, Any]], tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not self.native_tools:
+            system = system + TEXT_TOOL_PROTOCOL + "\n".join(
+                f"- {t['name']}: {t.get('description', '')[:300]} ARGUMENTS SCHEMA: {json.dumps(t.get('parameters', {}), separators=(',', ':'))[:1500]}"
+                for t in tools)
         msgs: list[dict[str, Any]] = [{"role": "system", "content": system}]
         for m in history:
             if m["role"] == "user":
                 um: dict[str, Any] = {"role": "user", "content": m["text"]}
-                if m.get("images"):
-                    um["images"] = [im["b64"] for im in m["images"]]  # used by vision models (e.g. qwen2.5vl)
+                if m.get("images") and self.vision:
+                    um["images"] = [im["b64"] for im in m["images"]]
                 msgs.append(um)
             elif m["role"] == "assistant":
-                msgs.append({"role": "assistant", "content": m.get("text") or "",
-                             "tool_calls": [{"function": {"name": c.name, "arguments": c.args}} for c in m.get("tool_calls", [])]})
+                if self.native_tools:
+                    msgs.append({"role": "assistant", "content": m.get("text") or "",
+                                 "tool_calls": [{"function": {"name": c.name, "arguments": c.args}} for c in m.get("tool_calls", [])]})
+                else:
+                    calls = m.get("tool_calls", [])
+                    msgs.append({"role": "assistant", "content": json.dumps({"tool": calls[0].name, "arguments": calls[0].args})
+                                 if calls else (m.get("text") or "")})
             elif m["role"] == "tool":
-                msgs.append({"role": "tool", "content": json.dumps(m["content"]), "tool_name": m["name"]})
-                if m.get("images"):
+                if self.native_tools:
+                    msgs.append({"role": "tool", "content": json.dumps(m["content"], default=str)[:40_000], "tool_name": m["name"]})
+                else:
+                    msgs.append({"role": "user", "content": f"RESULT of {m['name']}: " + json.dumps(m["content"], default=str)[:40_000]})
+                if m.get("images") and self.vision:
                     msgs.append({"role": "user", "content": "Images returned by " + m["name"] + ": "
-                                 + ", ".join(im["label"] for im in m["images"]),
-                                 "images": [im["b64"] for im in m["images"]]})
-        body = {"model": self.model, "messages": msgs, "stream": False, "options": {"temperature": 0.2},
-                "tools": [{"type": "function", "function": t} for t in tools]}
-        r = _post_with_retry(self.client, f"{self.host}/api/chat", json=body)
+                                 + ", ".join(im["label"] for im in m["images"]), "images": [im["b64"] for im in m["images"]]})
+        return msgs
+
+    def next(self, system: str, history: list[dict[str, Any]], tools: list[dict[str, Any]]) -> BrainTurn:
+        body: dict[str, Any] = {"model": self.model, "messages": self._msgs(system, history, tools), "stream": False,
+                                "options": {"temperature": 0.2, "num_ctx": self.num_ctx}}
+        if self.thinking is not None:
+            body["think"] = self.thinking   # long hidden reasoning makes every step slow; off unless OLLAMA_THINK=1
+        if self.native_tools:
+            body["tools"] = [{"type": "function", "function": t} for t in tools]
+        r = self.client.post(f"{self.host}/api/chat", json=body)
+        if r.status_code == 400 and self.native_tools and "does not support tools" in r.text:
+            self.native_tools = False      # switch protocols and retry once
+            return self.next(system, history, tools)
+        r.raise_for_status()
         msg = r.json().get("message", {})
+        self.name = f"ollama:{self.model}" + ("" if self.native_tools else " (text tools)")
+        if not self.native_tools:
+            content = msg.get("content") or ""
+            call = parse_text_tool_call(content, {t["name"] for t in tools})
+            return BrainTurn(None if call else content or None, [call] if call else [])
         calls = []
         for c in msg.get("tool_calls") or []:
             f = c.get("function", {})
@@ -232,7 +473,10 @@ class OllamaBrain(Brain):
                 except json.JSONDecodeError:
                     args = {}
             calls.append(ToolCall(uuid.uuid4().hex[:8], f.get("name", ""), args))
-        self.name = f"ollama:{self.model}"
+        if not calls and msg.get("content"):   # some models still answer in text even with native tools
+            call = parse_text_tool_call(msg["content"], {t["name"] for t in tools})
+            if call:
+                calls = [call]
         return BrainTurn(msg.get("content") or None, calls)
 
 
@@ -399,8 +643,47 @@ class ScriptedBrain(Brain):
 
 def make_brain(kind: str | None = None) -> Brain:
     kind = (kind or os.environ.get("SKYWATCH_BRAIN", "scripted")).lower()
+    if kind == "auto":
+        kind = brain_status()["recommended"]
     if kind == "gemini":
         return GeminiBrain()
+    if kind in ("claude", "anthropic"):
+        return ClaudeBrain()
     if kind in ("ollama", "qwen", "local"):
         return OllamaBrain()
     return ScriptedBrain()
+
+
+def brain_status() -> dict[str, Any]:
+    """Which brains can run here, and what each would need. Never returns key values."""
+    out: list[dict[str, Any]] = []
+    ck = bool(os.environ.get("ANTHROPIC_API_KEY"))
+    out.append({"kind": "claude", "available": ck, "vision": True, "model": os.environ.get("ANTHROPIC_MODEL") or DEFAULT_CLAUDE_MODEL,
+                "needs": None if ck else "set ANTHROPIC_API_KEY in .env (paid; console.anthropic.com)"})
+    gk = bool(os.environ.get("GEMINI_API_KEY"))
+    out.append({"kind": "gemini", "available": gk, "vision": True, "model": os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODELS.split(",")[0],
+                "needs": None if gk else "set GEMINI_API_KEY in .env (free tier: aistudio.google.com)"})
+    try:
+        models = ollama_models(timeout=1.5)
+        pick = None
+        want = os.environ.get("OLLAMA_MODEL")
+        if want:
+            pick = next((m for m in models if m["name"] == want or m["name"].split(":")[0] == want), None)
+        pick = pick or pick_ollama_model(models)
+        helper = pick_vision_helper(models) if pick and not pick["vision"] else None
+        weak = bool(pick and pick["name"].startswith("moondream")) or bool(helper and helper["name"].startswith("moondream"))
+        out.append({"kind": "ollama", "available": bool(pick and (pick["tools"] or pick["vision"])),
+                    "vision": bool(pick and (pick["vision"] or helper)), "tools": bool(pick and pick["tools"]),
+                    "model": pick["name"] if pick else None, "vision_helper": helper["name"] if helper else None,
+                    "installed": [m["name"] for m in models],
+                    "needs": None if pick and pick["vision"] and pick["tools"] else
+                    "a stronger local vision model, e.g. ollama pull qwen2.5vl:7b (~6 GB)",
+                    "quality": "image understanding is weak (tiny vision model)" if weak else None})
+    except (httpx.HTTPError, ValueError, OSError):
+        out.append({"kind": "ollama", "available": False, "vision": False, "model": None,
+                    "needs": "install and start Ollama, then ollama pull qwen2.5vl:7b"})
+    out.append({"kind": "scripted", "available": True, "vision": False, "model": "rules",
+                "needs": None, "note": "cannot see images: reports the deterministic evidence only"})
+    rec = next((b["kind"] for b in out if b["available"] and b["vision"] and b["kind"] != "ollama"), None) or \
+        next((b["kind"] for b in out if b["kind"] == "ollama" and b["available"] and b.get("tools")), None) or "scripted"
+    return {"brains": out, "recommended": rec, "default": os.environ.get("SKYWATCH_BRAIN", "scripted")}

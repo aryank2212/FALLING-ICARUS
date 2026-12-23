@@ -10,13 +10,13 @@ Physics, deliberately simple:
 * received level falls with spherical spreading (-6 dB per doubling of distance) plus a
   per-class broadband air absorption, from a source level set so a source is ~4 dB above
   the floor at the generator's TRUE_R50 range (so audibility matches the feature-level sim);
-* sound arrives r / c after emission (c from the scenario's 12 C weather), and the
-  recording is timestamped by the node's own clock (true offset kept, so calibration
+* sound arrives r / c after emission (c from the scenario's temperature and the surface wind
+  along the path, as in the feature-level sim), and the recording is timestamped by the node's own clock (true offset kept, so calibration
   still has work to do);
 * a pink background floor; the scenario's noise events (bird / wind / road) are rendered
   at their node, time, duration and SNR.
 No Doppler, no ground effect, no frequency-dependent absorption (the spectrum does not
-dull with range), no wind or temperature gradients. Treat class accuracy on this audio
+dull with range), no refraction by wind or temperature gradients. Treat class accuracy on this audio
 as a plumbing check: the sound models are hand-made, so the band heuristic scoring well
 or badly on them says little about real recordings. Detection and timing are what this
 render is for.
@@ -36,7 +36,8 @@ from pathlib import Path
 
 import numpy as np
 
-from ..geo import haversine_m
+from ..fusion.sound_delay import effective_c
+from ..geo import bearing_deg, haversine_m
 from ..models import AcousticEvent, Station, Track
 from .synthetic import TRUE_R50, Scenario
 
@@ -69,9 +70,11 @@ class StationAudio:
     sources: list[Source] = field(default_factory=list)
 
 
-def _speed_of_sound(sc: Scenario) -> float:
-    temp = float(sc.context.get("weather", {}).get("temp_c", 15.0))
-    return 331.3 * math.sqrt(1 + temp / 273.15)
+def _path_speed(sc: Scenario, source_bearing_deg: float) -> float:
+    """Speed of sound to the station from a source at that bearing, in the scenario's true weather."""
+    wx = sc.context.get("weather", {})
+    return effective_c(float(wx.get("temp_c", 15.0)), float(wx.get("wind_speed_mps", 0.0)),
+                       float(wx.get("wind_from_deg", 0.0)), source_bearing_deg)
 
 
 def _track_class(sc: Scenario, tr: Track, hidden: bool) -> str | None:
@@ -88,14 +91,15 @@ def received_level_db(cls: str, r_m: np.ndarray) -> np.ndarray:
     return FLOOR_DBFS + R50_MARGIN_DB + loss(TRUE_R50[cls]) - loss(r_m)
 
 
-def _track_envelope(sc: Scenario, tr: Track, st: Station, cls: str, c: float, n_env: int) -> np.ndarray | None:
+def _track_envelope(sc: Scenario, tr: Track, st: Station, cls: str, n_env: int) -> np.ndarray | None:
     """Received level (dBFS) on the envelope grid (seconds since the recording started, at true
     t0), or None if the source never comes within 20 dB of the floor. The sound comes from where
     the aircraft really is, so spoofed ADS-B points are replaced by their true positions."""
     real = {round(t, 1): (la, lo) for t, la, lo in sc.true_positions.get(tr.icao24, [])}
     te = np.array([p.t for p in tr.points])
-    r = np.array([math.hypot(haversine_m(st.lat, st.lon, *real.get(round(p.t, 1), (p.lat, p.lon))), p.alt_m - st.alt_m)
-                  for p in tr.points])
+    pos = [real.get(round(p.t, 1), (p.lat, p.lon)) for p in tr.points]
+    r = np.array([math.hypot(haversine_m(st.lat, st.lon, *ll), p.alt_m - st.alt_m) for p, ll in zip(tr.points, pos, strict=True)])
+    c = np.array([_path_speed(sc, bearing_deg(st.lat, st.lon, *ll)) for ll in pos])
     r = np.maximum(r, 5.0)
     t_rx = te + r / c - sc.t0          # true arrival, seconds into the recording
     lvl = received_level_db(cls, r)
@@ -189,7 +193,6 @@ def render(sc: Scenario, out_dir: str | Path, seed: int | None = None) -> list[S
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(sc.seed if seed is None else seed)
-    c = _speed_of_sound(sc)
     dur = sc.duration_s + MARGIN_S
     n = int(dur * SR)
     n_env = int(dur / ENV_STEP_S) + 1
@@ -206,7 +209,7 @@ def render(sc: Scenario, out_dir: str | Path, seed: int | None = None) -> list[S
             cls = _track_class(sc, tr, hidden)
             if cls is None:
                 continue
-            env = _track_envelope(sc, tr, st, cls, c, n_env)
+            env = _track_envelope(sc, tr, st, cls, n_env)
             if env is None:
                 continue
             truth = f"unknown:{cls}:{tr.icao24}" if hidden else f"adsb:{tr.icao24}:{cls}"

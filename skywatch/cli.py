@@ -65,7 +65,16 @@ def _serve(world, a: argparse.Namespace) -> int:
     import uvicorn
 
     from .dashboard.app import create_app
-    app = create_app(world, _params(a.params), a.data_dir, a.brain)
+    loopback = a.host in ("127.0.0.1", "localhost", "::1")
+    auth = (not loopback or a.auth) and not a.no_auth
+    if a.no_auth and not loopback:
+        print("WARNING: --no-auth on a network address: anyone who can reach this port can act as an analyst")
+    app = create_app(world, _params(a.params), a.data_dir, a.brain, auth=auth)
+    if auth:
+        from .dashboard.security import load_or_create_token
+        src = "$SKYWATCH_DASHBOARD_TOKEN" if os.environ.get("SKYWATCH_DASHBOARD_TOKEN") else f"{a.data_dir}/keys/dashboard_token"
+        load_or_create_token(Path(a.data_dir))
+        print(f"analyst login required; token in {src}")
     if getattr(a, "live", False):
         _start_live_adsb(app, a)
     kw = {}
@@ -114,7 +123,7 @@ def cmd_demo(a: argparse.Namespace) -> int:
     sc = generate(seed=a.seed)
     p = _params(a.params)
     t = time.time()
-    out = run_fusion(sc.stations, sc.tracks, sc.events, p)
+    out = run_fusion(sc.stations, sc.tracks, sc.events, p, weather=sc.context.get("weather"))
     n = {s: sum(r.status == s for r in out.results) for s in ("matched", "unknown", "noise")}
     print(f"fusion: {len(sc.events)} events in {time.time() - t:.1f}s -> {n}; {len(out.incidents)} incidents; "
           f"{sum(len(c.stations) > 1 for c in out.chains)} multi-node chains")
@@ -139,7 +148,7 @@ def cmd_investigate(a: argparse.Namespace) -> int:
     from .agent.investigator import investigate_incident
     from .pipeline import run_fusion
     w = _world(a)
-    out = run_fusion(w.stations, w.tracks, w.events, _params(a.params))
+    out = run_fusion(w.stations, w.tracks, w.events, _params(a.params), weather=(getattr(w, "context", None) or {}).get("weather"))
     if not out.incidents:
         print("no incidents")
         return 0
@@ -179,7 +188,7 @@ def cmd_eval_real(a: argparse.Namespace) -> int:
     from .ingest.replay import load_session
     from .pipeline import run_fusion
     w = load_session(a.session)
-    out = run_fusion(w.stations, w.tracks, w.events, _params(a.params))
+    out = run_fusion(w.stations, w.tracks, w.events, _params(a.params), weather=(getattr(w, "context", None) or {}).get("weather"))
     labelled = [e for e in w.events if e.truth]
     if not labelled:
         print("no labelled events (add 'truth' to events.jsonl)")
@@ -222,7 +231,12 @@ def cmd_clean(a: argparse.Namespace) -> int:
         enhance(im, a.enhance).save(out, quality=92)
         print(f"enhanced ({a.enhance}) -> {out}  (metadata not carried over)")
         return 0
-    r = privacy_clean(im, list(md.fields), a.region, blur_faces=not a.no_faces)
+    from .imaging.clean import PeopleDetectorUnavailable
+    try:
+        r = privacy_clean(im, list(md.fields), a.region, blur_faces=not a.no_faces, people=a.people)
+    except PeopleDetectorUnavailable as e:
+        print(f"error: {e}")
+        return 2
     r.image.save(out, quality=92)
     print(f"privacy-cleaned -> {out}")
     print(f"  metadata removed: {', '.join(r.metadata_removed) or 'none present'}; GPS removed: {md.has_gps}")
@@ -299,6 +313,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--brain", help="scripted | gemini | ollama (default: $SKYWATCH_BRAIN or scripted)")
         p.add_argument("--ssl-cert")
         p.add_argument("--ssl-key")
+        p.add_argument("--auth", action="store_true", help="require analyst login even on loopback")
+        p.add_argument("--no-auth", action="store_true", help="never require login (not recommended off loopback)")
 
     p = sub.add_parser("demo", help="end-to-end synthetic demo, no hardware or keys needed")
     p.add_argument("--seed", type=int, default=7)
@@ -375,6 +391,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out")
     p.add_argument("--region", action="append", type=_parse_region, help="extra area to blur: x0,y0,x1,y1 (0..1)")
     p.add_argument("--no-faces", action="store_true")
+    p.add_argument("--people", choices=["off", "heads", "full"], default="off",
+                   help="also blur detected people: head-and-shoulders or whole figure")
     p.add_argument("--enhance", choices=["text", "lowlight", "denoise"], help="enhance instead of privacy-clean")
     p.set_defaults(fn=cmd_clean)
 

@@ -63,9 +63,9 @@ def run_seed(seed: int, work: Path, params: Any, backend: str = "bands") -> dict
     session = work / f"seed{seed}" / "session"
     write_session(sc, events, session)
     w = load_session(session)          # round-trip through the on-disk format, as eval-real does
-    out = run_fusion(w.stations, w.tracks, w.events, params)
+    out = run_fusion(w.stations, w.tracks, w.events, params, weather=w.context.get("weather"))
     audio = evaluate([e for e in w.events if e.truth], out.results)
-    feat_out = run_fusion(sc.stations, sc.tracks, sc.events, params)
+    feat_out = run_fusion(sc.stations, sc.tracks, sc.events, params, weather=sc.context.get("weather"))
     feature = evaluate(sc.events, feat_out.results)
     calib = {n: {"est": round(c.clock_offset_s, 2), "true": sc.true_clock_offsets[n]} for n, c in out.calibration.items()}
     return {"seed": seed, "audio": audio, "feature": feature, "detection": detection, "calibration": calib,

@@ -7,7 +7,7 @@ gap. For each seed it:
 
 1. renders what each station records (`sim/audio.py`): a class-specific sound for every
    aircraft, drone, transponder-off helicopter and noise event in the scenario, spherical
-   spreading plus air absorption, travel time at the scenario's speed of sound, a pink
+   spreading plus air absorption, travel time in the scenario's temperature and wind, a pink
    background, and the node's clock offset;
 2. runs the extractor and classifier that `skywatch extract-audio` uses (band heuristic by
    default, so no extras are needed);
@@ -37,9 +37,9 @@ find it.
 |---|---|---|---|---|
 | jet | 274 | 80 | 72 | 59 |
 | prop | 124 | 29 | 23 | 17 |
-| helicopter | 111 | 40 | 47 | 34 |
-| drone | 30 | 6 | 5 | 4 |
-| noise (bird / wind / road) | 200 | 88 | 52 | 50 |
+| helicopter | 111 | 39 | 47 | 34 |
+| drone | 30 | 7 | 5 | 4 |
+| noise (bird / wind / road) | 200 | 88 | 53 | 50 |
 
 249 events extracted; 6 repeat a source, none is background alone.
 
@@ -52,13 +52,13 @@ Fusion on the extracted events, beside the feature-level simulation of the same 
 | metric | feature-level sim | rendered audio |
 |---|---|---|
 | scored events | 690 | 249 |
-| track matching P / R / F1 | 0.800 / 0.810 / 0.805 | 0.869 / 0.881 / 0.875 |
-| unknown flag P / R / F1 | 0.541 / 0.611 / 0.574 | 1.000 / 0.300 / 0.462 |
-| hidden objects flagged | 26/35 | 4/15 |
+| track matching P / R / F1 | 0.800 / 0.810 / 0.805 | 0.860 / 0.873 / 0.867 |
+| unknown flag P / R / F1 | 0.541 / 0.611 / 0.574 | 0.857 / 0.286 / 0.429 |
+| hidden objects flagged | 26/35 | 4/16 |
 | noise false-alarm rate | 0.100 | 0.000 |
-| ADS-B flagged unknown | 0.018 | 0.000 |
-| acoustic class accuracy | 0.782 | 0.232 |
-| fused class accuracy | 0.880 | 0.736 |
+| ADS-B flagged unknown | 0.018 | 0.007 |
+| acoustic class accuracy | 0.782 | 0.226 |
+| fused class accuracy | 0.880 | 0.723 |
 
 ## What it showed
 
@@ -76,18 +76,18 @@ audible pass its own event at every station. In the rendered audio of the same s
 only 147 of 539 audible aircraft passes stand clear of the overlapping traffic; the rest
 are masked. So the audio run scores 249 events against 690. Those are the loud, close,
 easy ones, which is why track matching looks better on audio. Drones are quiet (audible to
-about 350 m) and usually masked, so far fewer hidden objects surface (4/15 against 26/35).
+about 350 m) and usually masked, so far fewer hidden objects surface (4/16 against 26/35).
 The feature-level generator and its baseline are unchanged; read its hidden-object and
 unknown-flag numbers as an upper bound.
 
-**The band heuristic is close to chance on this audio** (0.232 class accuracy over four
-aircraft classes). Fusion with ADS-B categories brings it to 0.736. The sound models are
+**The band heuristic is close to chance on this audio** (0.226 class accuracy over four
+aircraft classes). Fusion with ADS-B categories brings it to 0.723. The sound models are
 hand-made, so this says little about real recordings either way; PANNs was not run here
 (`--backend panns` needs the `audio` extra).
 
 ## Limits of the render
 
 No Doppler, ground effect, engine directivity, frequency-dependent absorption (the
-spectrum does not dull with range), wind or temperature gradients. Each source loops a
+spectrum does not dull with range), or refraction by wind and temperature gradients. Each source loops a
 16 s block of its sound. An event's ground truth is the loudest source at its peak, so an
 event that blends two sources is credited to one.

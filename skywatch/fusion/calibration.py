@@ -50,6 +50,9 @@ def estimate_offsets(results: list[MatchResult], min_confidence: float = 0.85, m
         spread = math.sqrt(sum((dt - mean) ** 2 for dt, _ in res) / max(len(res) - 1, 1))
         # Standard error from the observed scatter (the model sigma is a deliberately
         # generous matching tolerance, not the real peak-timing noise). Floor at 50 ms.
+        # With few passes the scatter itself is unreliable: never claim less than half the model sigma.
+        if len(res) < 5:
+            spread = max(spread, 0.5 * sorted(s for _, s in res)[len(res) // 2])
         se = max(spread / math.sqrt(len(res)), 0.05)
         if abs(mean) >= significance * se:
             out[node] = NodeCalibration(node, len(res), round(mean, 3), round(se, 3), round(spread, 3))
