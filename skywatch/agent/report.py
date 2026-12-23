@@ -16,6 +16,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from .budget import describe_usage
 from .memory import GRADES, ClaimGraph
 
 cite = {"type": "array", "items": {"type": "string"}}
@@ -74,6 +75,7 @@ class Report:
     evidence_check: dict[str, Any] | None = None  # verdict vs. the calibrated assessment (agent/assess.py)
     signed_at: str | None = None
     signature: dict[str, Any] | None = None       # Ed25519 over the whole report (set by sign_report)
+    budget: dict[str, Any] | None = None          # limits and what the case used (agent/budget.py)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -92,6 +94,8 @@ class Report:
             p = self.evidence_check["assessment"]
             L += ["**Evidence model:** " + ", ".join(f"{k.replace('_', ' ')} {v:.2f}" for k, v in sorted(p.items(), key=lambda kv: -kv[1]))
                   + (" (disagrees with the verdict above)" if self.evidence_check["disputed"] else ""), ""]
+        if self.budget:
+            L += ["**Budget:** " + describe_usage(self.budget), ""]
         if self.scene:
             L += [f"**Scene type:** {self.scene}", ""]
         if self.settings:

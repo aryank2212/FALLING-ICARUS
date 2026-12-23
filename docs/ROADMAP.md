@@ -70,7 +70,7 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
 24. ✅ Cross-modal check wired into fusion with a camera calibration file
 
 ### Agent
-25. ⬜ Budgets: max tool calls, wall-clock timeout, parallel tool execution (L9)
+25. ✅ Budgets: max tool calls, wall-clock timeout, parallel tool execution (L9)
 26. ✅ Per-case tool-result cache, kept for an hour across reruns of a case (L9)
 27. ✅ Signed reports (Ed25519) and evidence hash chain (L11)
 28. ✅ Standalone HTML report export

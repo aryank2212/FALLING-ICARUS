@@ -11,7 +11,12 @@ def run(a: argparse.Namespace) -> int:
     bad = 0
     for path in a.transcripts:
         doc = tr.load(path)
-        rep = replay_investigation(doc)
+        try:
+            rep = replay_investigation(doc)
+        except tr.ReplayError as e:
+            print(f"{path}: {e}")
+            bad += 1
+            continue
         view = tr.stable_view(rep.to_dict())
         if a.update:
             doc["expected"] = view

@@ -54,23 +54,28 @@ def cached(t: Tool, across_reruns: bool = False) -> Tool:
     """Per-case tool-result cache (#26). Brains often repeat a call (same tool, same arguments) while
     they reason; within one investigation the answer cannot change, so it is served from the case's
     cache instead of hitting a rate-limited public API again. The cache lives on the ToolContext, so
-    it dies with the case and is never shared between cases. Errors are not cached. With
+    it dies with the case and is never shared between cases. Errors are not cached. Equal calls running in
+    parallel make one request: the others wait for it. With
     ``across_reruns`` an online result is also kept in :data:`RERUNS` for the next run of the same case."""
     @functools.wraps(t.fn)
     def fn(ctx: ToolContext, **kw: Any) -> ToolResult:
-        store = ctx.__dict__.setdefault("_tool_cache", {})
         key = call_key(t, kw)
-        if key in store:
-            ctx.__dict__["_tool_cache_hits"] = ctx.__dict__.get("_tool_cache_hits", 0) + 1
-            return store[key]
-        rerun = across_reruns and not ctx.offline and bool(ctx.case_id)
-        res = RERUNS.get(ctx.case_id, key) if rerun else None
-        if res is None:
-            res = t.fn(ctx, **kw)
-            if rerun:
-                RERUNS.put(ctx.case_id, key, res)
-        store[key] = res
-        return res
+        with ctx._lock:
+            store = ctx.__dict__.setdefault("_tool_cache", {})
+            in_flight = ctx.__dict__.setdefault("_tool_cache_locks", {}).setdefault(key, threading.Lock())
+        with in_flight:
+            if key in store:
+                with ctx._lock:
+                    ctx.__dict__["_tool_cache_hits"] = ctx.__dict__.get("_tool_cache_hits", 0) + 1
+                return store[key]
+            rerun = across_reruns and not ctx.offline and bool(ctx.case_id)
+            res = RERUNS.get(ctx.case_id, key) if rerun else None
+            if res is None:
+                res = t.fn(ctx, **kw)
+                if rerun:
+                    RERUNS.put(ctx.case_id, key, res)
+            store[key] = res
+            return res
     return replace(t, fn=fn)
 
 

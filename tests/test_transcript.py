@@ -5,6 +5,7 @@ import pytest
 
 from skywatch.agent import transcript as tr
 from skywatch.agent.brain import ScriptedBrain
+from skywatch.agent.budget import Budget
 from skywatch.agent.investigator import investigate_incident, replay_investigation
 from skywatch.pipeline import run_fusion
 
@@ -61,3 +62,29 @@ def test_unknown_format_is_refused(tmp_path):
     (tmp_path / "x.json").write_text('{"format": 99}')
     with pytest.raises(ValueError, match="format"):
         tr.load(tmp_path / "x.json")
+
+
+def test_replay_uses_the_recorded_budget_not_this_machines(scenario, tmp_path, monkeypatch):
+    out = run_fusion(scenario.stations, scenario.tracks, scenario.events)
+    f = tmp_path / "case.json"
+    rep = investigate_incident(out.incidents[0], out, scenario, brain=ScriptedBrain(), offline=True, record=f,
+                               budget=Budget(max_tool_calls=2))
+    assert rep.budget["exhausted_by"] == "tool_calls"
+    monkeypatch.setenv("SKYWATCH_MAX_TOOL_CALLS", "40")
+    monkeypatch.setenv("SKYWATCH_TOOL_WORKERS", "nonsense")
+    doc = tr.load(f)
+    assert tr.diff(doc["expected"], tr.stable_view(replay_investigation(doc).to_dict())) == []
+
+
+def test_a_case_cut_off_by_the_clock_is_saved_but_refuses_to_replay(scenario, tmp_path):
+    import time
+
+    class Slow(ScriptedBrain):
+        def next(self, system, history, tools):
+            time.sleep(0.05)
+            return super().next(system, history, tools)
+    out = run_fusion(scenario.stations, scenario.tracks, scenario.events)
+    f = tmp_path / "case.json"
+    investigate_incident(out.incidents[0], out, scenario, brain=Slow(), offline=True, record=f, budget=Budget(timeout_s=0.01))
+    with pytest.raises(tr.ReplayError, match="time limit"):
+        replay_investigation(tr.load(f))

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import re
 import time
 from dataclasses import asdict
@@ -36,6 +37,7 @@ from ..imaging.sun import solar_position
 from ..osint.fetch import FetchBlocked, SafeFetcher
 from ..osint.geo import Gazetteer, Overpass, map_links, pair_search, parse_offset, sun_band, tz_offset_countries
 from .brain import Brain, BrainTurn, ToolCall, make_brain
+from .budget import ENV_VARS, Budget
 from .investigator import run_loop
 from .memory import ClaimGraph
 from .report import SUBMIT_REPORT_SPEC, Report
@@ -47,6 +49,9 @@ PUBLIC = {"public_outdoor", "public_venue", "public_interior"}
 PRIVATE = {"private_residence", "private_interior"}
 SCENES = sorted(PUBLIC | PRIVATE | {"unknown", "no_media"})
 MAX_STEPS = 24
+# The workbench is built to run on a local model on ordinary hardware, where one describe_image call may take
+# up to its own 180 s limit and a brain turn minutes. The general limits (60 s, 600 s) would cut those off.
+CASE_LIMITS = {"tool_timeout_s": 200.0, "timeout_s": 1800.0}
 
 
 class CaseWorld:
@@ -650,7 +655,12 @@ def investigate_case(case: dict[str, Any], case_dir: str | Path, brain: Brain | 
                                                "source_ids": ["S1"] if "S1" in graph.sources else [], "confidence": 1.0}],
                 "hypotheses": [], "open_questions": ["See warnings."]}
 
+    problems: list[str] = []
+    limits: dict[str, Any] = {k: v for k, v in CASE_LIMITS.items() if not os.environ.get(ENV_VARS[k], "").strip()}
+    budget = Budget.from_env(problems=problems, max_steps=max_steps, **limits)
+
     def extras(rep: Report, args: dict[str, Any]) -> Report:
+        rep.warnings[:0] = problems
         rep.scene = w.scene
         loc = args.get("location")
         if loc and w.location_allowed():
@@ -673,5 +683,5 @@ def investigate_case(case: dict[str, Any], case_dir: str | Path, brain: Brain | 
     driver: Brain = brain if isinstance(brain, ScriptedCaseBrain) else Coach(brain, max_steps, CASE_REPORT_SPEC["name"])
     rep = run_loop(f"{case.get('case_id')}-AGENT", SYSTEM_PROMPT, history, case_tools(w, can_see),
                    ToolContext(world=w, fusion=None, offline=not online), graph, driver, CASE_REPORT_SPEC, validate_case,
-                   fallback, max_steps, t0, extras)
+                   fallback, max_steps, t0, extras, budget=budget)
     return rep
