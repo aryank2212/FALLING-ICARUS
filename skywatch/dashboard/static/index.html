@@ -248,7 +248,7 @@ async function load(fit) {
   $("#synChip").hidden = !S.synthetic;
   const c = s => S.results.filter(r => r.status === s).length;
   $("#cM").textContent = c("matched"); $("#cU").textContent = c("unknown"); $("#cN").textContent = c("noise");
-  if (fit && S.stations.length) map.fitBounds(L.latLngBounds(S.stations.map(s => [s.lat, s.lon])).pad(1.6));
+  if (fit && S.stations.length) map.fitBounds(L.latLngBounds(S.stations.map(s => [s.lat, s.lon])).pad(1.6), { maxZoom: 12 });
   renderIncidents(); renderReplay(); renderIntegrity(); draw();
   runHooks(SKY._state, S);
 }
