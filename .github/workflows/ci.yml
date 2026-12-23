@@ -169,7 +169,7 @@ jobs:
       - name: Install
         run: |
           uv sync --frozen
-          npm i --no-save playwright@1 leaflet@1.9.4
+          npm i --no-save playwright@1
           npx playwright install --with-deps chromium
       - name: Start dashboard (synthetic data, scripted brain, fixture extension)
         env:
@@ -187,9 +187,15 @@ jobs:
           nohup python tests/ui/live_server.py 8918 > /tmp/live.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8918/api/time && break; sleep 1; done
           node tests/ui/live.mjs
+      - name: Operator tasks and the read-only demo
+        run: |
+          nohup python tests/ui/dead_node_server.py 8920 > /tmp/dead.log 2>&1 &
+          nohup skywatch demo --read-only --port 8919 > /tmp/demo.log 2>&1 &
+          for p in 8919 8920; do for i in $(seq 1 60); do curl -sf http://127.0.0.1:$p/api/time && break; sleep 1; done; done
+          node tests/ui/operator.mjs
       - name: Server log on failure
         if: failure()
-        run: tail -50 /tmp/serve.log /tmp/live.log
+        run: tail -50 /tmp/serve.log /tmp/live.log /tmp/dead.log /tmp/demo.log
 
   docker:
     runs-on: ubuntu-latest

@@ -1,7 +1,5 @@
 // Live mode in a real browser, against tests/ui/live_server.py: the dashboard follows new events without a reload,
 // says so when the ADS-B feed is down, and the phone page keeps an event until the server has it.
-import { createRequire } from "node:module";
-import { readFileSync, existsSync } from "node:fs";
 
 const BASE = process.env.SKYWATCH_URL || "http://127.0.0.1:8918";
 const pw = await import(process.env.PW_MODULE || "playwright");
@@ -11,16 +9,8 @@ const errors = [];
 const watch = p => { p.on("pageerror", e => errors.push(`pageerror: ${e.message}`)); return p; };
 const check = (cond, msg) => { if (!cond) throw new Error("LIVE FAIL: " + msg); console.log("ok -", msg); };
 
-let leaflet = process.env.LEAFLET_DIR ? process.env.LEAFLET_DIR.replace(/\/?$/, "/") : null;
-if (!leaflet) { try { leaflet = createRequire(import.meta.url).resolve("leaflet/dist/leaflet.js").replace(/leaflet\.js$/, ""); } catch { leaflet = null; } }
-
 const page = watch(await browser.newPage({ viewport: { width: 1440, height: 900 } }));
 await page.route("**/tile.openstreetmap.org/**", r => r.abort());
-if (leaflet) await page.route("https://unpkg.com/leaflet@1.9.4/dist/**", r => {
-  const rel = new URL(r.request().url()).pathname.split("/dist/")[1] || "", f = leaflet + rel;
-  if (!rel || rel.includes("..") || !existsSync(f)) return r.continue();
-  return r.fulfill({ status: 200, contentType: rel.endsWith(".css") ? "text/css" : rel.endsWith(".js") ? "application/javascript" : "image/png", body: readFileSync(f) });
-});
 await page.goto(BASE + "/");
 await page.waitForFunction(() => /LIVE · \d+ aircraft/.test(document.querySelector("#liveChip")?.textContent || ""), null, { timeout: 20000 });
 check(true, "live chip shows the aircraft count");

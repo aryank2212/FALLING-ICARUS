@@ -116,4 +116,6 @@ Status: ✅ merged · 🚧 in progress · ⬜ planned
     without corroboration.
 58. ✅ Satellite overpasses (CelesTrak + SGP4, adapted from God's Eye View, MIT): which Earth-imaging
     satellites were overhead at a place and time; CLI, a case-agent tool, vectorised over the catalogue.
+59. ✅ Read-only demo that replays a session for people without hardware (`skywatch demo --read-only`)
+60. ✅ Node health: a node that misses aircraft it should have heard is reported as not responding
 

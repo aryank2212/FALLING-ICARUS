@@ -1,6 +1,7 @@
 """SKYWATCH command line.
 
   skywatch demo                      synthetic scenario -> fusion -> agent reports -> dashboard
+  skywatch demo --read-only          the same as a demo for others: replays the session, refuses changes
   skywatch sim --seed 7 --out s.json
   skywatch serve --scenario s.json | --session DIR [--live --lat .. --lon ..]
   skywatch investigate --scenario s.json [--incident INC-0001] [--brain gemini]
@@ -19,6 +20,8 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+
+DATA_DIR = "data/runtime"
 
 
 def _load_dotenv(path: str = ".env") -> None:
@@ -61,15 +64,32 @@ def cmd_sim(a: argparse.Namespace) -> int:
     return 0
 
 
+def _is_synthetic(world: Any) -> bool:
+    return bool((getattr(world, "context", None) or {}).get("synthetic"))
+
+
+def _read_only_defaults(a: argparse.Namespace) -> None:
+    """A demo must not touch real data or spend API money by accident."""
+    if a.data_dir is None:
+        import tempfile
+        a.data_dir = tempfile.mkdtemp(prefix="skywatch-demo-")
+    a.brain = a.brain or "scripted"
+
+
 def _serve(world, a: argparse.Namespace) -> int:
     import uvicorn
 
     from .dashboard.app import create_app
     loopback = a.host in ("127.0.0.1", "localhost", "::1")
     auth = (not loopback or a.auth) and not a.no_auth
-    if a.no_auth and not loopback:
+    if a.read_only and not a.auth and _is_synthetic(world):
+        auth = False   # made for anyone to look at, and there is nothing to change
+    elif a.read_only and not loopback:
+        print("NOTE: this recording shows where its sensor nodes are" + (
+            "; login stays on (--no-auth opens it to everyone)" if auth else ", and anyone who can reach this port can see it"))
+    if a.no_auth and not loopback and not a.read_only:
         print("WARNING: --no-auth on a network address: anyone who can reach this port can act as an analyst")
-    app = create_app(world, _params(a.params), a.data_dir, a.brain, auth=auth)
+    app = create_app(world, _params(a.params), a.data_dir, a.brain, auth=auth, read_only=a.read_only)
     if auth:
         from .dashboard.security import load_or_create_token
         src = "$SKYWATCH_DASHBOARD_TOKEN" if os.environ.get("SKYWATCH_DASHBOARD_TOKEN") else f"{a.data_dir}/keys/dashboard_token"
@@ -106,6 +126,9 @@ def _start_live_adsb(app, a: argparse.Namespace) -> None:
 
 
 def cmd_serve(a: argparse.Namespace) -> int:
+    if a.read_only:
+        _read_only_defaults(a)
+    a.data_dir = a.data_dir or DATA_DIR
     if a.live:
         from .ingest.replay import Session
         from .models import Station
@@ -124,10 +147,13 @@ def cmd_demo(a: argparse.Namespace) -> int:
     from .agent.investigator import investigate_incident
     from .pipeline import run_fusion
     from .sim.synthetic import generate
-    sc = generate(seed=a.seed)
+    if a.read_only:
+        _read_only_defaults(a)
+    a.data_dir = a.data_dir or DATA_DIR
+    sc: Any = _world(a) if a.session or a.scenario else generate(seed=a.seed)
     p = _params(a.params)
     t = time.time()
-    out = run_fusion(sc.stations, sc.tracks, sc.events, p, weather=sc.context.get("weather"))
+    out = run_fusion(sc.stations, sc.tracks, sc.events, p, weather=(sc.context or {}).get("weather"))
     n = {s: sum(r.status == s for r in out.results) for s in ("matched", "unknown", "noise")}
     print(f"fusion: {len(sc.events)} events in {time.time() - t:.1f}s -> {n}; {len(out.incidents)} incidents; "
           f"{sum(len(c.stations) > 1 for c in out.chains)} multi-node chains")
@@ -135,7 +161,8 @@ def cmd_demo(a: argparse.Namespace) -> int:
     reports.mkdir(parents=True, exist_ok=True)
     from .agent.integrity import load_or_create_key, sign_report
     key = load_or_create_key(Path(a.data_dir) / "keys" / "report_signing.pem")  # same key the dashboard uses
-    for inc in out.incidents[: a.investigate]:
+    top = len(out.incidents) if a.read_only and a.investigate is None else 3 if a.investigate is None else a.investigate
+    for inc in out.incidents[:top]:   # visitors of a read-only demo cannot start an investigation themselves
         rep = investigate_incident(inc, out, sc, brain=make_brain(a.brain))
         d = sign_report(rep.to_dict(), key)
         rep.signed_at, rep.signature = d["signed_at"], d["signature"]
@@ -312,17 +339,20 @@ def main(argv: list[str] | None = None) -> int:
     def serve_opts(p: argparse.ArgumentParser) -> None:
         p.add_argument("--host", default="127.0.0.1")
         p.add_argument("--port", type=int, default=8000)
-        p.add_argument("--data-dir", default="data/runtime")
+        p.add_argument("--data-dir", help=f"default: {DATA_DIR}, or a new temporary folder with --read-only")
         p.add_argument("--params", help="eval_results.json with tuned best_params (default: ./eval_results.json if present)")
         p.add_argument("--brain", help="scripted | gemini | ollama (default: $SKYWATCH_BRAIN or scripted)")
         p.add_argument("--ssl-cert")
         p.add_argument("--ssl-key")
         p.add_argument("--auth", action="store_true", help="require analyst login even on loopback")
+        p.add_argument("--read-only", action="store_true", help="a demo anyone may look at: shows the recording, refuses every change")
         p.add_argument("--no-auth", action="store_true", help="never require login (not recommended off loopback)")
 
     p = sub.add_parser("demo", help="end-to-end synthetic demo, no hardware or keys needed")
     p.add_argument("--seed", type=int, default=7)
-    p.add_argument("--investigate", type=int, default=3, help="investigate the top N incidents up front")
+    p.add_argument("--session", help="replay this recorded session instead of a synthetic one")
+    p.add_argument("--scenario", help="replay this scenario file (from skywatch sim)")
+    p.add_argument("--investigate", type=int, help="investigate the top N incidents up front (default: 3; all with --read-only)")
     p.add_argument("--no-serve", action="store_true")
     serve_opts(p)
     p.set_defaults(fn=cmd_demo)
@@ -449,6 +479,8 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "serve" and a.live and (a.lat is None or a.lon is None):
         ap.error("--live needs --lat and --lon")
+    if a.cmd == "serve" and a.live and a.read_only:
+        ap.error("--read-only shows a recording; it cannot be combined with --live")
     return a.fn(a)
 
 

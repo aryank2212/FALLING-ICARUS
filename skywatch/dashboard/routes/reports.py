@@ -67,8 +67,8 @@ def register(app: Any, ctx: RouteContext) -> None:
     async def feedback(req: Request) -> dict[str, Any]:
         b = await read_json(req, 100_000)
         verdict = b.get("verdict")
-        if verdict not in ("confirm", "reject", "annotate"):
-            raise HTTPException(400, "verdict must be confirm | reject | annotate")
+        if verdict not in ("confirm", "reject", "annotate", "reopen"):
+            raise HTTPException(400, "verdict must be confirm | reject | annotate | reopen")
         note = str(b.get("note", ""))[:2000]
         with state.lock:
             inc = ctx.incident(str(b.get("incident_id", "")))
@@ -80,10 +80,14 @@ def register(app: Any, ctx: RouteContext) -> None:
             state.store.add_feedback(entry)
             if verdict in ("confirm", "reject"):
                 state.status[anchor] = "confirmed" if verdict == "confirm" else "rejected"
+            elif verdict == "reopen":   # undo: the log keeps both entries, the incident waits for review again
+                state.status.pop(anchor, None)
             if note:
                 state.notes.setdefault(anchor, []).append(note)
-            state.refresh_derived()
-            if verdict != "annotate" and state.report_path(anchor).exists():
+            state.refresh_derived(inc)
+            if verdict == "reopen":
+                state.report_path(anchor, "verdict.json").unlink(missing_ok=True)
+            elif verdict != "annotate" and state.report_path(anchor).exists():
                 # never edit the signed report: the human decision lives in a sidecar file
                 state.report_path(anchor, "verdict.json").write_text(json.dumps(
                     {"verdict": verdict, "note": note, "at": time.time(), "incident_id": inc.incident_id}))

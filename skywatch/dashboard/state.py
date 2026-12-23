@@ -9,7 +9,7 @@ from typing import Any
 from ..agent.integrity import load_or_create_key, public_b64
 from ..fusion.anomaly import IncidentIds, build_incidents
 from ..fusion.chaining import build_chains
-from ..fusion.feedback import FeedbackLog
+from ..fusion.feedback import FeedbackLog, last_verdicts
 from ..fusion.matcher import FusionParams
 from ..ingest.node_protocol import NodeGateway
 from ..live import LiveEngine
@@ -21,8 +21,9 @@ DECISION_ONLY = {"null_prior", "unknown_threshold", "noise_threshold", "noise_ov
 
 
 class State:
-    def __init__(self, world: Any, params: FusionParams, data_dir: Path):
+    def __init__(self, world: Any, params: FusionParams, data_dir: Path, read_only: bool = False):
         self.world = world
+        self.read_only = read_only          # public demo: security.py refuses every change
         self.params = params
         self.data_dir = data_dir
         (data_dir / "reports").mkdir(parents=True, exist_ok=True)
@@ -53,9 +54,10 @@ class State:
                                             weather=self.weather, initial_offsets=self.clock_priors.initial_offsets())
         self.status: dict[str, str] = {}  # incident anchor event id -> confirmed | rejected
         self.notes: dict[str, list[str]] = {}
-        for e in self.feedback.entries():
-            if e.get("verdict") in ("confirm", "reject"):
-                self.status[e["anchor"]] = "confirmed" if e["verdict"] == "confirm" else "rejected"
+        past = self.feedback.entries()
+        for e in last_verdicts(past):
+            self.status[e["anchor"]] = "confirmed" if e["verdict"] == "confirm" else "rejected"
+        for e in past:
             if e.get("note"):
                 self.notes.setdefault(e["anchor"], []).append(e["note"])
         self.revision = 0
@@ -99,10 +101,11 @@ class State:
             write_atomic(self.report_path(anchor), dump(signed))
             self.report_path(anchor, "verdict.json").unlink(missing_ok=True)   # a new report starts without a verdict
 
-    def refresh_derived(self) -> None:
+    def refresh_derived(self, touched: Any = None) -> None:
+        """``touched``: the incident an analyst just judged, which may be older than what the engine keeps in memory."""
         self.touch()
         if self.engine is not None:   # maintained event by event; only the analyst's input can change here
-            self.engine.analyst_changed()
+            self.engine.analyst_changed(touched)
             return
         o = self.out
         ev = {e.event_id: e for e in self.world.events}

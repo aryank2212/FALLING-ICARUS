@@ -142,5 +142,7 @@ Treat the benchmark's hidden-object and unknown-flag numbers as an upper bound.
 ## Engineering
 - Dashboard login is one shared token with a self-declared analyst name, not per-user accounts. Use an identity-aware
   proxy if analysts must be individually authenticated.
+- Node health is inferred from missed aircraft, because nodes send no heartbeat. Where few aircraft pass, a dead node can
+  only be shown as "quiet". It was tested on synthetic sessions only.
 - SQLite (cases.sqlite, WAL) and a single process. Fine for a few nodes, not for a city-wide mesh.
 - The ESP32 firmware (firmware/esp32-node) has not been compiled or run on hardware in CI; only its signed-payload builder is tested (on the host). Federated learning is a prototype on synthetic stand-in clips.

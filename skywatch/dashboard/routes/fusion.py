@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from ...fusion.anomaly import build_incidents
 from ...fusion.matcher import FusionParams
 from ...pipeline import redecide, run_fusion
 from ..state import DECISION_ONLY
@@ -34,6 +35,7 @@ def register(app: Any, ctx: RouteContext) -> None:
                 "tracks": [t.to_dict(max_points=80) for t in state.world.tracks],
                 "t_range": [min((e.t_obs for e in state.world.events), default=time.time() - 3600),
                             max((e.t_obs for e in state.world.events), default=time.time())],
+                "read_only": state.read_only, "decision_params": sorted(DECISION_ONLY),
                 "synthetic": bool(getattr(state.world, "context", {}).get("synthetic")),
             }
         return JSONResponse(payload)
@@ -57,6 +59,17 @@ def register(app: Any, ctx: RouteContext) -> None:
                        and v != cur.get(k)}
             p = FusionParams.from_dict({**state.out.params.to_dict(), **changes})
             t = time.perf_counter()
+            if state.read_only:   # a what-if for this visitor; what everybody else sees stays as it is
+                if not set(changes) <= DECISION_ONLY:
+                    raise HTTPException(403, "the read-only demo previews decision thresholds only")
+                ev, st = {e.event_id: e for e in state.world.events}, {s.node_id: s for s in state.out.stations}
+
+                def summary(rs: list[Any]) -> dict[str, int]:
+                    return {**{s: sum(r.status == s for r in rs) for s in ("matched", "unknown", "noise")},
+                            "incidents": len(build_incidents(rs, ev, st))}
+                new = redecide(state.out.scored, p)
+                return {"mode": "preview", "ms": round((time.perf_counter() - t) * 1000, 1), "params": p.to_dict(),
+                        "events": len(new), "counts": summary(new), "current": summary(state.out.results)}
             if set(changes) <= DECISION_ONLY and state.out.scored:
                 p = p.with_weather(state.weather)
                 state.out.results = redecide(state.out.scored, p)

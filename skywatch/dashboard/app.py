@@ -42,11 +42,14 @@ def _incident(state: State, incident_id: str):
 
 
 def create_app(world: Any, params: FusionParams | None = None, data_dir: str | Path = "data/runtime",
-               brain_kind: str | None = None, auth: bool | None = None) -> FastAPI:
+               brain_kind: str | None = None, auth: bool | None = None, read_only: bool = False) -> FastAPI:
     """``auth``: require analyst login (token sessions + CSRF). None reads $SKYWATCH_AUTH ("1" = on).
+    ``read_only``: a demo anyone may open. It shows a recorded or synthetic session and refuses every change.
     Same-origin checks, rate limiting and the audit log are always on (dashboard/security.py)."""
     from .security import Security, install
-    state = State(world, params or FusionParams(), Path(data_dir))
+    if read_only and getattr(world, "name", None) == "live":
+        raise ValueError("read-only mode shows a recording; live mode has to accept sensor data")
+    state = State(world, params or FusionParams(), Path(data_dir), read_only)
     state.refresh_derived()
     app = FastAPI(title="SKYWATCH", docs_url="/api/docs")
     app.state.sky = state
@@ -54,7 +57,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
     app.add_middleware(GZipMiddleware, minimum_size=2000, compresslevel=3)   # live mode reloads a few MB of JSON regularly
     if auth is None:
         auth = os.environ.get("SKYWATCH_AUTH", "") == "1"
-    install(app, Security(state.data_dir, auth, signing_key=state.signing_key))
+    install(app, Security(state.data_dir, auth, signing_key=state.signing_key, read_only=read_only))
     from .autoinvest import AutoConfig, AutoInvestigator
     state.jobs = InvestigationJobs(state, brain_kind)
     state.auto = AutoInvestigator(state, brain_kind, AutoConfig.from_env())
