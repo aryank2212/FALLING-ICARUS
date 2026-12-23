@@ -134,6 +134,25 @@ class AdsbStore:
             tr.points.append(TrackPoint(t, la, lo, alt, gs, trk, nic, nacp))
         return list(out.values())
 
+    def rows(self, t0: float, t1: float) -> list[dict[str, Any]]:
+        cols = ("icao24", "t", "lat", "lon", "alt_m", "gs_mps", "track_deg", "callsign", "category", "nic", "nacp")
+        return [dict(zip(cols, r)) for r in self.db.execute(
+            "SELECT icao24,t,lat,lon,alt_m,gs_mps,track_deg,callsign,category,nic,nacp FROM positions "
+            "WHERE t BETWEEN ? AND ? ORDER BY t", (t0, t1)).fetchall()]
+
+    def prune(self, before: float, keep: Iterable[tuple[float, float]] = ()) -> int:
+        """Delete positions older than ``before``, except inside the ``keep`` time windows."""
+        n, t = 0, 0.0
+        for a, b in sorted(keep):
+            if a >= before:
+                break
+            if a > t:
+                n += self.db.execute("DELETE FROM positions WHERE t >= ? AND t < ?", (t, a)).rowcount
+            t = max(t, b)
+        n += self.db.execute("DELETE FROM positions WHERE t >= ? AND t < ?", (t, before)).rowcount
+        self.db.commit()
+        return n
+
 
 def record(lat: float, lon: float, radius_km: float, minutes: float, out_jsonl: str | Path,
            provider: str | None = None, verbose: bool = True) -> int:

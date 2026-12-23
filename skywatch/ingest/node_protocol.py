@@ -207,8 +207,9 @@ class NodeGateway:
             st = Station(node, lat, lon, alt, has_bearing=brg is not None)
             self.stations[node] = st  # trust on first use; see threat model
         self.counter += 1
+        # node id + sequence number: unique per node and across restarts, unlike a server-side counter
         ev = AcousticEvent(
-            event_id=f"{node}-live-{self.counter:05d}", node_id=node, t_obs=t,
+            event_id=f"{node}-{seq}", node_id=node, t_obs=t,
             class_probs={k: float(v) for k, v in probs.items()},
             snr_db=snr, duration_s=duration,
             bearing_deg=float(brg) if brg is not None else None, image_crop_b64=img)

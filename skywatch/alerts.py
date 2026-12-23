@@ -37,6 +37,8 @@ import httpx
 
 from .osint.fetch import FetchBlocked, check_url
 
+MAX_ATTEMPTS = 10
+
 
 @dataclass
 class AlertConfig:
@@ -98,6 +100,7 @@ class Alerter:
     transport: httpx.BaseTransport | None = None
     sent: set[str] = field(default_factory=set)
     _times: deque[float] = field(default_factory=deque)
+    _failed: dict[str, tuple[Any, int, float]] = field(default_factory=dict)   # anchor -> (incident, attempts, retry at)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def __post_init__(self) -> None:
@@ -164,12 +167,31 @@ class Alerter:
                 out.append(inc)
         return out
 
+    def _deliver(self, inc: Any, attempts: int = 1) -> None:
+        if self.send(inc)["ok"]:
+            return
+        with self._lock:
+            if attempts < MAX_ATTEMPTS:
+                self._failed[inc.event_ids[0]] = (inc, attempts, time.time() + min(3600.0, 60.0 * 2 ** (attempts - 1)))
+
+    def retry_failed(self, now: float | None = None) -> int:
+        """Send again what no channel accepted: after 1 min, then doubling up to 1 h, 10 attempts in all."""
+        now = time.time() if now is None else now
+        with self._lock:
+            due = [(a, *v) for a, v in self._failed.items() if v[2] <= now]
+            for a, *_ in due:
+                del self._failed[a]
+        for _, inc, attempts, _ in due:
+            if inc.status == "open":   # an analyst has dealt with it since
+                self._deliver(inc, attempts + 1)
+        return len(due)
+
     def consider(self, incidents: list[Any], live: bool, background: bool = True) -> list[str]:
         due = self.due(incidents, live)
         if due:
             def run() -> None:
                 for inc in due:
-                    self.send(inc)
+                    self._deliver(inc)
             if background:
                 threading.Thread(target=run, daemon=True).start()
             else:

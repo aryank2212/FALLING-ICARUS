@@ -57,7 +57,7 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
   .tag { font: 11px var(--mono); padding: 1px 6px; border-radius: 3px; border: 1px solid var(--line); color: var(--dim); }
   .tag.unknown { color: var(--unknown); border-color: #6a2b2b; } .tag.matched { color: var(--matched); border-color: #24514c; }
-  .tag.noise { color: var(--noise); } .tag.confirmed { color: var(--unknown); border-color: var(--unknown); }
+  .tag.noise { color: var(--noise); } .tag.unscored { color: var(--warn); border-color: #5a4720; } .tag.confirmed { color: var(--unknown); border-color: var(--unknown); }
   .tag.rejected { color: var(--dim); text-decoration: line-through; } .tag.warn { color: var(--warn); border-color: #5a4720; }
   .bar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 6px; }
   .bar i { display: block; height: 100%; background: var(--unknown); }
@@ -172,7 +172,7 @@ $("#dlgClose").onclick = () => $("#dlg").close();
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtT = t => new Date(t * 1000).toISOString().slice(11, 19) + "Z";
 const fmtP = p => (p == null ? "–" : (+p).toFixed(2));
-const COLORS = { matched: "#4fb3a9", unknown: "#ff5d5d", noise: "#6b7685" };
+const COLORS = { matched: "#4fb3a9", unknown: "#ff5d5d", noise: "#6b7685", unscored: "#e8b04a" };
 let S = null, report = null, selInc = null, playing = null;
 
 const map = L.map("map", { zoomControl: true, preferCanvas: true });
@@ -346,6 +346,17 @@ async function loadIntegrity(id) {
   try { return await api(`/api/reports/${encodeURIComponent(id)}/verify`); } catch (_) { return null; }
 }
 
+async function followJob(job, id) {
+  while (job.state === "queued" || job.state === "running") {
+    if (dlg.open && selInc === id && $("#fbmsg")) $("#fbmsg").textContent = job.state === "queued"
+      ? "Waiting for an earlier investigation to finish." : "The agent is working. You can close this window; the report will be here when it is ready.";
+    await new Promise(r => setTimeout(r, 3000));
+    job = await api(`/api/jobs/${job.job_id}`);
+  }
+  if (job.state !== "done") throw new Error(job.error || "investigation failed");
+  return api(`/api/reports/${encodeURIComponent(id)}`);
+}
+
 function srcChips(ids) { return (ids || []).map(s => `<span class="src" data-src="${esc(s)}">${esc(s)}</span>`).join(""); }
 
 function showReport(i) {
@@ -392,7 +403,8 @@ function showReport(i) {
   if (!dlg.open) dlg.showModal();
   $("#inv").onclick = async () => { $("#inv").disabled = true; $("#inv").textContent = "Investigating…";
     try {
-      const fresh = await post(`/api/investigate/${encodeURIComponent(i.incident_id)}`);
+      let fresh = await post(`/api/investigate/${encodeURIComponent(i.incident_id)}`);
+      if (fresh.job_id) fresh = await followJob(fresh, i.incident_id);   // 202: still running in the background
       fresh._integrity = await loadIntegrity(i.incident_id);
       await load();
       // Only show it if the analyst is still looking at THIS incident: never reopen a closed dialog,
@@ -467,9 +479,11 @@ function renderTimeline() {
   for (const e of rows) { const r = S.res[e.event_id]; if (!r) continue;
     h += `<div class="card" data-ev="${esc(e.event_id)}"><div class="row"><span class="dot" style="background:${COLORS[r.status]}"></span>
       <span class="mono">${fmtT(e.t_obs)}</span><span>${esc(e.node_id)}</span><span class="tag ${esc(r.status)}">${esc(r.status)}</span>
+      ${r.final === false ? '<span class="tag" title="Decided for good once late events and ADS-B positions are in">provisional</span>' : ""}
       <span class="spacer"></span><span>${esc(r.acoustic_class)}</span></div>
       <div class="dim" style="margin-top:3px">${r.status === "matched" ? `→ <span class="mono">${esc(r.icao24)}</span> ${esc(r.callsign || "")} · posterior ${fmtP(r.confidence)}`
-        : r.status === "unknown" ? `no ADS-B match · p(unknown) ${fmtP(r.p_unknown)}` : `noise · p(aircraft) ${fmtP(r.p_aircraft)}`}</div></div>`; }
+        : r.status === "unknown" ? `no ADS-B match · p(unknown) ${fmtP(r.p_unknown)}`
+        : r.status === "unscored" ? "no ADS-B data at the time, so it cannot be called unidentified" : `noise · p(aircraft) ${fmtP(r.p_aircraft)}`}</div></div>`; }
   $("#timeline").innerHTML = h;
   $("#timeline").querySelectorAll("[data-ev]").forEach(c => c.onclick = () => showEvent(c.dataset.ev));
 }
@@ -486,7 +500,8 @@ const PARAMS = [
 ];
 function renderReplay() {
   let h = `<h3>Replay with different parameters</h3><p class="dim">Decision thresholds re-score instantly from cached geometry.
-    Physical parameters re-run the whole fusion (a few seconds). Nothing here changes the stored data.</p>`;
+    Physical parameters re-run the whole fusion (a few seconds). Nothing here changes the stored data.${S.live
+      ? " <b>Live:</b> a preview shows what these settings would have decided. Decisions already made are never rewritten." : ""}</p>`;
   for (const [k, label, lo, hi, step, help] of PARAMS)
     h += `<div class="param"><label for="p_${k}"><span>${label}</span><span class="mono" id="v_${k}">${S.params[k]}</span></label>
       <input type="range" id="p_${k}" min="${lo}" max="${hi}" step="${step}" value="${S.params[k]}"><div class="dim">${help}</div></div>`;
@@ -494,7 +509,8 @@ function renderReplay() {
     <span><b>One pass, one event per node</b><br><span class="dim">fewer wrong-aircraft matches, more noise flagged unknown (instant)</span></span></label>
     <label class="toggle"><input type="checkbox" role="switch" id="p_use_doppler" ${S.params.use_doppler ? "checked" : ""}><span class="sw" aria-hidden="true"></span>
     <span><b>Doppler cue</b><br><span class="dim">pitch ratio vs. each track's geometry; same trade-off (full re-run)</span></span></label>`;
-  h += `<div class="row"><button class="btn primary" id="apply">Re-run fusion</button><span class="dim" id="rerunMsg"></span></div>
+  h += `<div class="row"><button class="btn primary" id="apply">${S.live ? "Preview" : "Re-run fusion"}</button>
+    ${S.live ? '<button class="btn" id="applyLive">Use for new events</button>' : ""}<span class="dim" id="rerunMsg"></span></div>
     <h3>Suggestion from analyst feedback</h3><div id="sugg" class="dim">loading…</div>
     <h3>Calibration</h3><table><tr><th>node</th><th class="num">offset s</th><th class="num">± s</th><th class="num">passes</th></tr>
     ${S.stations.map(s => { const c = S.calibration[s.node_id];
@@ -503,15 +519,24 @@ function renderReplay() {
   $("#replay").innerHTML = h;
   // only send what the analyst moved: a slider snaps an observed value (4.6 C) to its step (5 C)
   for (const [k] of PARAMS) $("#p_" + k).oninput = ev => { ev.target.dataset.dirty = "1"; $("#v_" + k).textContent = ev.target.value; };
-  $("#apply").onclick = async () => {
+  const rerun = async apply => {
     const body = Object.fromEntries(PARAMS.filter(([k]) => $("#p_" + k).dataset.dirty).map(([k]) => [k, +$("#p_" + k).value]));
     body.one_to_one = $("#p_one_to_one").checked;
     body.use_doppler = $("#p_use_doppler").checked;
     $("#rerunMsg").textContent = "running…";
-    const r = await post("/api/fusion/rerun", body);
+    if (apply) body.apply = true;
+    let r;
+    try { r = await post("/api/fusion/rerun", body); } catch (e) { $("#rerunMsg").textContent = "Error: " + e.message; return; }
+    if (S.live) {
+      $("#rerunMsg").textContent = `${r.mode} · ${r.events} events: ${["matched", "unknown", "noise", "incidents"]
+        .map(k => `${r.counts[k]} ${k} (now ${r.current[k]})`).join(", ")}`;
+      return;
+    }
     $("#rerunMsg").textContent = `${r.mode} in ${r.ms} ms · ${r.counts.matched} matched, ${r.counts.unknown} unknown, ${r.counts.noise} noise`;
     await load();
   };
+  $("#apply").onclick = () => rerun(false);
+  if (S.live) $("#applyLive").onclick = () => rerun(true);
   api("/api/feedback/suggest").then(s => $("#sugg").innerHTML = s.suggestion == null ? esc(s.reason) + ` (have ${s.n_labels})`
     : `Suggested unknown threshold <b class="mono">${s.suggestion}</b> (agreement ${s.agreement_at_suggestion} vs ${s.agreement_at_current} now, ${s.n_labels} labels). ${esc(s.note)}`);
 }
