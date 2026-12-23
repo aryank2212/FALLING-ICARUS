@@ -90,6 +90,12 @@ Residual risk: if the evidence is ambiguous, a misled verdict can pass as an hon
 Tool error messages are sanitised too, since they can quote remote text. CI fails if a seen attack is missed, false
 positives exceed 5%, or an invariant breaks.
 
+### 4a. Verification agent scope
+The verification agent (`agent/verify_case.py`) may call its tools only on the case URL and on domains reached by
+that URL's own redirect chain, enforced in code. It cannot crawl the web, follow links found in page content, or
+reach personal pages. Fetched content is untrusted data. Tools never return author or account fields, and RDAP
+personal data is redacted.
+
 ### 4b. Altering a report after the fact
 - Every logged source carries the hash of the previous one, in collection order (`agent/memory.py`,
   `agent/integrity.py`), so editing, removing or reordering evidence breaks the chain.
