@@ -23,6 +23,10 @@ jobs:
           python-version: "3.13"
       - run: pip install "ruff>=0.6"
       - run: ruff check .
+      - name: uv.lock matches pyproject.toml
+        run: |
+          pip install "uv==0.13.14"  # pinned: a new uv release must not turn CI red on its own
+          uv lock --check  # on failure, run `uv lock` and commit the updated uv.lock
 
   typecheck:
     runs-on: ubuntu-latest
