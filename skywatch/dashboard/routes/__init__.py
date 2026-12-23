@@ -18,7 +18,7 @@ from typing import Any
 
 @dataclass
 class RouteContext:
-    state: Any                       # dashboard.app.State (world, fusion output, lock, data_dir, signing key)
+    state: Any                       # dashboard.state.State (world, fusion output, lock, data_dir, signing key)
     brain_kind: str | None           # passed to agent.brain.make_brain
     data_dir: Path
     incident: Callable[[str], Any]   # incident_id -> Incident, raises HTTP 404
