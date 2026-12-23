@@ -20,14 +20,13 @@ protocol in evaluation.md is how to find out by how much.
 - The loudness peak is assumed to arrive at closest approach plus travel time. Engine
   directivity (jets are loudest behind), ground reflection and refraction (temperature
   inversions) shift it, and the timing sigma absorbs that.
-- Straight-line propagation at a single speed of sound. Wind is supported in
-  `effective_c` but not yet wired into the matcher from the weather tool.
+- Straight-line propagation, with the wind component along each path at a single surface wind speed.
 - Flat-earth local geometry: fine below ~50 km.
 
 ## Matching
-- About 1 in 6 matched events goes to the wrong aircraft when several are in the sky at
-  once (see track-matching precision). Bearing-capable nodes reduce this a lot. Single-mic
-  nodes rely on timing alone.
+- On synthetic data about 9% of the events from ADS-B aircraft go to a different aircraft, and about 17% in a
+  busy sky (120 aircraft an hour). Bearing-capable nodes reduce this a lot. Single-mic nodes rely on timing
+  alone. When a second aircraft fits almost as well, the event carries an "ambiguous" note.
 - Aircraft that broadcast no emitter category get no class prior.
 - Coverage depends on the aggregator: low-altitude helicopters and light aircraft are
   often missing from free feeds, so they show up as "unknown". That is a known and
@@ -38,7 +37,7 @@ protocol in evaluation.md is how to find out by how much.
   alarm (birds, wind, mis-timed ADS-B aircraft). This is a triage aid that ranks what a
   human should look at, not a detector to act on.
 - **A non-cooperative source can hide behind a real aircraft.** In the held-out
-  benchmark, about a third of drone / dark-helicopter events were attributed to a
+  benchmark, about a fifth of drone / dark-helicopter events were attributed to a
   coincidental ADS-B aircraft whose timing happened to fit. Timing-only nodes cannot
   separate them. Bearing, a second node or a camera can. The agent's open questions call
   this out, but fusion will report "matched".

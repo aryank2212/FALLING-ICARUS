@@ -14,8 +14,9 @@
   ],
   "params": {
     "null_prior": 0.25,
-    "unknown_threshold": 0.6,
-    "noise_threshold": 0.55
+    "noise_prior": 0.35,
+    "unknown_threshold": 0.5,
+    "noise_posterior": 0.45
   },
   "gates": {
     "track_f1": {
@@ -37,34 +38,34 @@
   },
   "metrics": {
     "n_events": 1373,
-    "track_f1": 0.8157,
-    "track_precision": 0.8176,
-    "track_recall": 0.8138,
-    "wrong_track_matches": 102,
-    "unknown_f1": 0.6036,
-    "unknown_precision": 0.563,
-    "unknown_recall": 0.6505,
-    "hidden_matched_to_adsb": 33,
-    "hidden_objects_flagged": "55/70",
-    "noise_false_alarm_rate": 0.0925,
-    "adsb_flagged_unknown_rate": 0.0172,
+    "track_f1": 0.8525,
+    "track_precision": 0.8355,
+    "track_recall": 0.8701,
+    "wrong_track_matches": 78,
+    "unknown_f1": 0.6502,
+    "unknown_precision": 0.5643,
+    "unknown_recall": 0.767,
+    "hidden_matched_to_adsb": 20,
+    "hidden_objects_flagged": "60/70",
+    "noise_false_alarm_rate": 0.0775,
+    "adsb_flagged_unknown_rate": 0.0345,
     "acoustic_class_accuracy": 0.7523,
-    "fused_class_accuracy": 0.8695,
+    "fused_class_accuracy": 0.9178,
     "calibration_nodes": 5,
-    "calibration_mean_abs_error_s": 1.346,
-    "multi_station_chains": 268,
-    "incidents": 99,
+    "calibration_mean_abs_error_s": 1.348,
+    "multi_station_chains": 302,
+    "incidents": 107,
     "gnss_spoof_detected": "10/10",
     "counts": {
-      "adsb->matched": 810,
-      "adsb->noise": 45,
-      "adsb->unknown": 15,
-      "noise->matched": 23,
-      "noise->noise": 340,
-      "noise->unknown": 37,
-      "unknown->matched": 33,
-      "unknown->noise": 3,
-      "unknown->unknown": 67
+      "adsb->matched": 835,
+      "adsb->noise": 5,
+      "adsb->unknown": 30,
+      "noise->matched": 51,
+      "noise->noise": 318,
+      "noise->unknown": 31,
+      "unknown->matched": 20,
+      "unknown->noise": 4,
+      "unknown->unknown": 79
     }
   }
 }

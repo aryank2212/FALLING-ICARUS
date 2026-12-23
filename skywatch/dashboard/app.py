@@ -36,13 +36,14 @@ from ..agent.investigator import investigate_incident
 from ..fusion.anomaly import build_incidents
 from ..fusion.chaining import build_chains
 from ..fusion.feedback import FeedbackLog, suggest_unknown_threshold
-from ..fusion.matcher import FusionParams, decide, score_event
+from ..fusion.matcher import FusionParams, score_event
 from ..ingest.node_protocol import NodeGateway, NodeRejected
-from ..pipeline import FusionOutput, redecide, run_fusion
+from ..pipeline import FusionOutput, decide_live, redecide, run_fusion
 from ..storage import Store
 
 STATIC = Path(__file__).parent / "static"
-DECISION_ONLY = {"null_prior", "unknown_threshold", "noise_threshold", "noise_override_posterior", "one_to_one", "temperature", "joint_weight"}
+DECISION_ONLY = {"null_prior", "unknown_threshold", "noise_threshold", "noise_override_posterior", "one_to_one", "temperature", "joint_weight",
+                 "joint_association", "noise_prior", "noise_posterior"}
 
 
 class State:
@@ -492,7 +493,8 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
                 state.store.add_event(ev, st)
             st_cal = next(s for s in state.out.stations if s.node_id == st.node_id)
             cands = score_event(ev, st_cal, state.world.tracks, state.params)
-            r = decide(ev, cands, state.params)
+            state.out.scored[ev.event_id] = (ev, cands)  # so decision-only replays keep live events
+            r = decide_live(state.out.scored, state.out.results, ev.event_id, state.params)
             if ev.image_crop_b64:   # keyframe: gated detection and cross-modal check (perception/vision_link.py)
                 from ..perception.vision_link import load_cameras, process_keyframe
                 v = process_keyframe(ev, st_cal, state.world.events, state.world.tracks,
@@ -504,8 +506,6 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
                     if isinstance(cm, dict) and not cm.get("consistent"):
                         r.notes.append("camera disagrees with the matched aircraft: " + "; ".join(cm.get("reasons", [])))
                 ev.image_crop_b64 = None   # keyframes are not kept in memory or written to the database
-            state.out.scored[ev.event_id] = (ev, cands)  # so decision-only replays keep live events
-            state.out.results.append(r)
             state.refresh_derived()
             return {"accepted": True, "event_id": ev.event_id, "status": r.status, "confidence": r.confidence,
                     "acoustic_class": r.acoustic_class, "icao24": r.icao24}

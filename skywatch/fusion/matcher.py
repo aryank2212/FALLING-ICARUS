@@ -24,7 +24,7 @@ from typing import Any
 from ..geo import angle_diff_deg
 from ..models import AIRCRAFT_CLASSES, AcousticEvent, Station, Track
 from .doppler import NULL_LOG_RATIO_RANGE, ll_ratio, min_speed, predicted_ratio
-from .sound_delay import closest_approach, effective_c, emission_time
+from .sound_delay import approaches, effective_c, emission_time
 
 
 @dataclass
@@ -44,12 +44,17 @@ class FusionParams:
     # wind blows FROM. Set from observed weather with `with_weather`; 0 m/s = still air.
     wind_speed_mps: float = 0.0
     wind_from_deg: float = 0.0
-    # one track pass explains at most one event per node (fusion/assignment.py, #8)
+    # explain all events of a node together, with noise as a competing cause (fusion/association.py).
+    # When on, noise is decided by noise_prior/noise_posterior; noise_threshold, noise_override_posterior,
+    # one_to_one and joint_weight only apply to the older one-event-at-a-time matcher.
+    joint_association: bool = True
+    noise_prior: float = 0.35            # rate of non-aircraft sounds relative to an audible ADS-B track
+    noise_posterior: float = 0.45        # p(noise) above this -> noise
     # temperature scaling of all log-likelihoods before normalising (eval/calibration.py, #13)
     temperature: float = 1.0
-    one_to_one: bool = False
+    one_to_one: bool = False             # Hungarian assignment (fusion/assignment.py, #8); superseded
     joint_weight: float = 0.0            # joint multi-node likelihood (fusion/joint.py, #9); 0 = per-node
-    use_doppler: bool = False            # Doppler ratio term (fusion/doppler.py, #12); off by default, see evaluation.md            # off by default: see docs/evaluation.md for the trade-off
+    use_doppler: bool = False            # Doppler ratio term (fusion/doppler.py, #12); see docs/evaluation.md
     # range at which each class is heard 50% of the time, and logistic scale
     audible_r50_m: dict[str, float] = field(default_factory=lambda: {
         "jet": 12_000.0, "prop": 6_000.0, "helicopter": 7_000.0, "drone": 400.0})
@@ -124,6 +129,7 @@ class MatchResult:
     candidates: list[Candidate]
     null_log_likelihood: float
     notes: list[str] = field(default_factory=list)
+    p_noise: float | None = None     # joint association only; p_unknown is then given "not noise"
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -153,19 +159,22 @@ NULL_CLASS_LIKELIHOOD = 0.25  # uninformed over the 4 aircraft classes
 
 def score_candidate(ev: AcousticEvent, st: Station, tr: Track, p: FusionParams) -> Candidate | None:
     t_obs = ev.t_obs - st.clock_offset_s
-    cpa = closest_approach(tr, st, p.c, t_min=t_obs - 400.0, t_max=t_obs + 30.0)
-    if cpa is None or cpa.range_m > p.max_candidate_range_m:
-        return None
-    c_path = p.c
-    if p.wind_speed_mps:
-        # sound from the CPA position travels along (bearing to source + 180) to the node
-        c_path = p.c_along(tr.bearing_from(cpa.t_cpa, st))
-    t_heard = cpa.t_cpa + cpa.range_m / c_path
-    dt = t_obs - (t_heard if p.sound_delay_correction else cpa.t_cpa)
-    sigma_t = math.hypot(p.sigma_clock_s, p.sigma_peak_base_s + p.sigma_peak_per_km_s * cpa.range_m / 1000.0)
-    ll_time = _log_norm(dt, sigma_t)
     exp_cls = tr.expected_class
-    ll_range = math.log(max(audibility(cpa.range_m, exp_cls, p), 1e-6))
+    best = None
+    for a in approaches(tr, st, p.c, t_min=t_obs - 400.0, t_max=t_obs + 30.0):
+        if a.range_m > p.max_candidate_range_m:
+            continue
+        # sound from the CPA position travels along (bearing to source + 180) to the node
+        c_path = p.c_along(tr.bearing_from(a.t_cpa, st)) if p.wind_speed_mps else p.c
+        dt = t_obs - (a.t_cpa + a.range_m / c_path if p.sound_delay_correction else a.t_cpa)
+        sigma_t = math.hypot(p.sigma_clock_s, p.sigma_peak_base_s + p.sigma_peak_per_km_s * a.range_m / 1000.0)
+        ll_time = _log_norm(dt, sigma_t)
+        ll_range = math.log(max(audibility(a.range_m, exp_cls, p), 1e-6))
+        if best is None or ll_time + ll_range > best[0]:   # the pass that explains this event best
+            best = (ll_time + ll_range, a, c_path, dt, sigma_t, ll_time, ll_range)
+    if best is None:
+        return None
+    _, cpa, c_path, dt, sigma_t, ll_time, ll_range = best
     ll_class = math.log(class_likelihood(ev, exp_cls))
 
     em = emission_time(tr, st, t_obs, c_path if p.sound_delay_correction else 1e12)
@@ -241,15 +250,22 @@ def decide(ev: AcousticEvent, cands: list[Candidate], p: FusionParams) -> MatchR
         notes.append(f"acoustic aircraft probability {pa:.2f} below noise threshold {p.noise_threshold}")
     elif p_unknown >= p.unknown_threshold or best is None:
         status, conf = "unknown", p_unknown
-        notes.append("no ADS-B track explains this event well enough; queued for investigation")
-        if ev.doppler_ratio:
-            notes.append(f"Doppler ratio {ev.doppler_ratio:.3f}: source speed at least {min_speed(ev.doppler_ratio, p.c):.0f} m/s")
     else:
         status, conf = "matched", best.posterior
+    return finish(ev, cands, p, status, conf, p_unknown, null_ll, notes)
 
+
+def finish(ev: AcousticEvent, cands: list[Candidate], p: FusionParams, status: str, conf: float, p_unknown: float,
+           null_ll: float, notes: list[str], p_noise: float | None = None) -> MatchResult:
+    """Build the result for a decided status. ``cands`` are sorted, best first."""
+    if status == "unknown":
+        notes.insert(0, "no ADS-B track explains this event well enough; queued for investigation")
+        if ev.doppler_ratio:
+            notes.append(f"Doppler ratio {ev.doppler_ratio:.3f}: source speed at least {min_speed(ev.doppler_ratio, p.c):.0f} m/s")
+    pa = ev.p_aircraft
     acoustic_cls = max(AIRCRAFT_CLASSES, key=lambda c: ev.class_probs.get(c, 0.0)) if pa >= 0.5 else ev.top_class
     # "matched" is only ever chosen when a best candidate exists; make that explicit for the type checker
-    matched = best if status == "matched" else None
+    matched = cands[0] if status == "matched" and cands else None
     fused = (matched.expected_class or acoustic_cls) if matched is not None else acoustic_cls
     if matched is not None and matched.expected_class and matched.expected_class != acoustic_cls:
         notes.append(f"acoustic class '{acoustic_cls}' disagrees with ADS-B category class '{matched.expected_class}'")
@@ -258,7 +274,8 @@ def decide(ev: AcousticEvent, cands: list[Candidate], p: FusionParams) -> MatchR
         p_unknown=round(p_unknown, 4), p_aircraft=round(pa, 4), acoustic_class=acoustic_cls,
         fused_class=fused, icao24=matched.icao24 if matched is not None else None,
         callsign=matched.callsign if matched is not None else None, candidates=cands[:5],
-        null_log_likelihood=round(null_ll, 3), notes=notes)
+        null_log_likelihood=round(null_ll, 3), notes=notes,
+        p_noise=round(p_noise, 4) if p_noise is not None else None)
 
 
 def match_event(ev: AcousticEvent, st: Station, tracks: Iterable[Track], p: FusionParams | None = None) -> MatchResult:

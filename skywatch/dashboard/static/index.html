@@ -468,14 +468,15 @@ function renderTimeline() {
       <span class="mono">${fmtT(e.t_obs)}</span><span>${esc(e.node_id)}</span><span class="tag ${esc(r.status)}">${esc(r.status)}</span>
       <span class="spacer"></span><span>${esc(r.acoustic_class)}</span></div>
       <div class="dim" style="margin-top:3px">${r.status === "matched" ? `→ <span class="mono">${esc(r.icao24)}</span> ${esc(r.callsign || "")} · posterior ${fmtP(r.confidence)}`
-        : r.status === "unknown" ? `no ADS-B match · p(unknown) ${fmtP(r.p_unknown)}` : `noise · p(aircraft) ${fmtP(r.p_aircraft)}`}</div></div>`; }
+        : r.status === "unknown" ? `no ADS-B match · p(unknown) ${fmtP(r.p_unknown)}` : `noise · ${r.p_noise == null ? `p(aircraft) ${fmtP(r.p_aircraft)}` : `p(noise) ${fmtP(r.p_noise)}`}`}</div></div>`; }
   $("#timeline").innerHTML = h;
   $("#timeline").querySelectorAll("[data-ev]").forEach(c => c.onclick = () => showEvent(c.dataset.ev));
 }
 
 const PARAMS = [
   ["unknown_threshold", "Unknown threshold", 0.1, 0.95, 0.05, "p(unknown) above this flags an incident"],
-  ["noise_threshold", "Noise threshold", 0.1, 0.9, 0.05, "p(aircraft) below this is treated as noise"],
+  ["noise_posterior", "Noise threshold", 0.1, 0.9, 0.05, "p(noise) above this is treated as noise"],
+  ["noise_prior", "Noise prior", 0.01, 3, 0.01, "rate of non-aircraft sounds vs. an audible ADS-B track"],
   ["null_prior", "Null prior", 0.01, 3, 0.01, "rate of unidentified sources vs. an audible ADS-B track"],
   ["temp_c", "Air temperature °C", -20, 40, 1, "sets the speed of sound (full re-run; starts from observed weather)"],
   ["wind_speed_mps", "Surface wind m/s", 0, 30, 0.5, "wind along each sound path (full re-run)"],
@@ -489,10 +490,10 @@ function renderReplay() {
   for (const [k, label, lo, hi, step, help] of PARAMS)
     h += `<div class="param"><label for="p_${k}"><span>${label}</span><span class="mono" id="v_${k}">${S.params[k]}</span></label>
       <input type="range" id="p_${k}" min="${lo}" max="${hi}" step="${step}" value="${S.params[k]}"><div class="dim">${help}</div></div>`;
-  h += `<label class="toggle"><input type="checkbox" role="switch" id="p_one_to_one" ${S.params.one_to_one ? "checked" : ""}><span class="sw" aria-hidden="true"></span>
-    <span><b>One pass, one event per node</b><br><span class="dim">fewer wrong-aircraft matches, more noise flagged unknown (instant)</span></span></label>
+  h += `<label class="toggle"><input type="checkbox" role="switch" id="p_joint_association" ${S.params.joint_association ? "checked" : ""}><span class="sw" aria-hidden="true"></span>
+    <span><b>Explain events together</b><br><span class="dim">one aircraft pass explains one event, and noise competes as a cause; off = decide each event alone (instant)</span></span></label>
     <label class="toggle"><input type="checkbox" role="switch" id="p_use_doppler" ${S.params.use_doppler ? "checked" : ""}><span class="sw" aria-hidden="true"></span>
-    <span><b>Doppler cue</b><br><span class="dim">pitch ratio vs. each track's geometry; same trade-off (full re-run)</span></span></label>`;
+    <span><b>Doppler cue</b><br><span class="dim">pitch ratio vs. each track's geometry; little effect (full re-run)</span></span></label>`;
   h += `<div class="row"><button class="btn primary" id="apply">Re-run fusion</button><span class="dim" id="rerunMsg"></span></div>
     <h3>Suggestion from analyst feedback</h3><div id="sugg" class="dim">loading…</div>
     <h3>Calibration</h3><table><tr><th>node</th><th class="num">offset s</th><th class="num">± s</th><th class="num">passes</th></tr>
@@ -504,7 +505,7 @@ function renderReplay() {
   for (const [k] of PARAMS) $("#p_" + k).oninput = ev => { ev.target.dataset.dirty = "1"; $("#v_" + k).textContent = ev.target.value; };
   $("#apply").onclick = async () => {
     const body = Object.fromEntries(PARAMS.filter(([k]) => $("#p_" + k).dataset.dirty).map(([k]) => [k, +$("#p_" + k).value]));
-    body.one_to_one = $("#p_one_to_one").checked;
+    body.joint_association = $("#p_joint_association").checked;
     body.use_doppler = $("#p_use_doppler").checked;
     $("#rerunMsg").textContent = "running…";
     const r = await post("/api/fusion/rerun", body);

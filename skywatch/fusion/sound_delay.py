@@ -62,28 +62,48 @@ class ClosestApproach:
     t_heard: float        # when the CPA sound reaches the station (predicted loudness peak)
 
 
-def closest_approach(track: Track, station: Station, c: float = 343.0,
-                     t_min: float | None = None, t_max: float | None = None,
-                     step_s: float = 2.0) -> ClosestApproach | None:
-    """Coarse scan + golden-section refine for the closest point of approach.
+PASS_RISE = 1.25   # the range must grow by this factor before the next minimum counts as a new pass
+
+
+def approaches(track: Track, station: Station, c: float = 343.0, t_min: float | None = None,
+               t_max: float | None = None, step_s: float = 2.0) -> list[ClosestApproach]:
+    """Every pass of the station inside the window, in time order: one for a straight flight, several
+    for a helicopter that circles. Coarse scan + golden-section refine per pass.
 
     Approximation: the received loudness peak is close to the CPA emission
     plus travel time. It is exact for a constant-level source in still air and
     ignores directivity and ground effects, which go into the timing sigma.
     """
     if not track.points:
-        return None
+        return []
     lo = max(track.t_start, t_min if t_min is not None else track.t_start)
     hi = min(track.t_end, t_max if t_max is not None else track.t_end)
     if hi < lo:
-        return None
-    best_t, best_r = lo, float("inf")
+        return []
+    minima: list[tuple[float, float]] = []          # (t, range) of finished passes
+    best_t, best_r, top_r, closing = lo, float("inf"), 0.0, True
     t = lo
     while t <= hi:
         r = track.slant_range_m(t, station)
-        if r is not None and r < best_r:
-            best_t, best_r = t, r
+        if r is not None:
+            if closing:
+                if r < best_r:
+                    best_t, best_r = t, r
+                elif r > best_r * PASS_RISE:        # clearly flying away: this pass is over
+                    minima.append((best_t, best_r))
+                    closing, top_r = False, r
+            elif r > top_r:
+                top_r = r
+            elif r * PASS_RISE < top_r:             # clearly coming back
+                closing, best_t, best_r = True, t, r
         t += step_s
+    if closing:
+        minima.append((best_t, best_r))
+    return [_refine(track, station, c, m_t, m_r, lo, hi, step_s) for m_t, m_r in minima]
+
+
+def _refine(track: Track, station: Station, c: float, best_t: float, best_r: float, lo: float, hi: float,
+            step_s: float) -> ClosestApproach:
     a, b = max(lo, best_t - step_s), min(hi, best_t + step_s)
     g = (math.sqrt(5) - 1) / 2
     for _ in range(30):
@@ -95,3 +115,10 @@ def closest_approach(track: Track, station: Station, c: float = 343.0,
     t_cpa = (a + b) / 2
     r = track.slant_range_m(t_cpa, station) or best_r
     return ClosestApproach(t_cpa, r, t_cpa + r / c)
+
+
+def closest_approach(track: Track, station: Station, c: float = 343.0,
+                     t_min: float | None = None, t_max: float | None = None,
+                     step_s: float = 2.0) -> ClosestApproach | None:
+    """The closest of all passes in the window."""
+    return min(approaches(track, station, c, t_min, t_max, step_s), key=lambda a: a.range_m, default=None)

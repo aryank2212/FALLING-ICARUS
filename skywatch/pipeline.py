@@ -9,6 +9,7 @@ from typing import Any
 
 from .fusion.anomaly import Incident, build_incidents
 from .fusion.assignment import resolve
+from .fusion.association import associate
 from .fusion.calibration import NodeCalibration, estimate_offsets
 from .fusion.chaining import Chain, build_chains
 from .fusion.gnss import GnssReport, InterferenceCell, check_track, interference_map
@@ -61,14 +62,13 @@ def _match_all(events: list[AcousticEvent], stations: dict[str, Station], tracks
             continue
         t = time.perf_counter()
         cands = score_event(ev, st, tracks, p)
-        out.append(decide(ev, cands, p))
+        if not p.joint_association:
+            out.append(decide(ev, cands, p))
         lat.append((time.perf_counter() - t) * 1000)
         scored[ev.event_id] = (ev, cands)
-    if p.joint_weight:
-        out = joint_redecide(scored, p, decide)
-    if p.one_to_one:
+    if p.joint_association or p.joint_weight or p.one_to_one:
         t = time.perf_counter()
-        out = resolve(scored, out, p, decide)
+        out = redecide(scored, p)
         if lat:  # spread the (small) global step over the events it served
             extra = (time.perf_counter() - t) * 1000 / len(lat)
             lat = [x + extra for x in lat]
@@ -77,8 +77,34 @@ def _match_all(events: list[AcousticEvent], stations: dict[str, Station], tracks
 
 def redecide(scored: dict[str, tuple[AcousticEvent, list[Candidate]]], p: FusionParams) -> list[MatchResult]:
     """Re-run only the decision stage with new thresholds/priors (no geometry)."""
+    if p.joint_association:
+        return associate(scored, p)
     out = joint_redecide(scored, p, decide) if p.joint_weight else [decide(ev, cands, p) for ev, cands in scored.values()]
     return resolve(scored, out, p, decide) if p.one_to_one else out
+
+
+LIVE_CONTEXT_S = 900.0   # an event only competes for passes with events heard around the same time
+
+
+def decide_live(scored: dict[str, tuple[AcousticEvent, list[Candidate]]], results: list[MatchResult], event_id: str,
+                p: FusionParams) -> MatchResult:
+    """Decide one new event in live mode, updating ``results`` in place. With joint association it is
+    weighed together with the node's recent events, and an earlier event whose decision changes
+    (because the new one fits its aircraft better) is replaced. ``scored`` must hold the new event."""
+    ev, cands = scored[event_id]
+    if not p.joint_association:
+        new = decide(ev, cands, p)
+    else:
+        near = {k: v for k, v in scored.items()
+                if v[0].node_id == ev.node_id and abs(v[0].t_obs - ev.t_obs) <= LIVE_CONTEXT_S}
+        again = {r.event_id: r for r in associate(near, p)}
+        new = again.pop(event_id)
+        for i, r in enumerate(results):
+            n = again.get(r.event_id)
+            if n is not None and (n.status, n.icao24) != (r.status, r.icao24):
+                results[i] = n
+    results.append(new)
+    return new
 
 
 def run_fusion(stations: list[Station], tracks: list[Track], events: list[AcousticEvent],

@@ -80,8 +80,7 @@ class Track:
         if len(pts) == 1:
             p = pts[0]
             return p.lat, p.lon, p.alt_m
-        times = [p.t for p in pts]
-        i = bisect.bisect_left(times, t)
+        i = bisect.bisect_left(pts, t, key=lambda p: p.t)   # log n: no list of times per call
         i = min(max(i, 1), len(pts) - 1)
         a, b = pts[i - 1], pts[i]
         span = b.t - a.t
