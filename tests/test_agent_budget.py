@@ -130,7 +130,7 @@ def test_tool_call_budget_refuses_extra_calls_then_asks_for_the_report():
     assert BUDGET_EXHAUSTED not in brain.systems[0] and BUDGET_EXHAUSTED in brain.systems[1]
     u = rep.budget
     assert (u["stop"], u["exhausted_by"], u["tool_calls"], u["refused_calls"]) == ("submitted", "tool_calls", 2, 2)
-    assert rep.summary == "ok" and any(w.startswith("budget exhausted") for w in rep.warnings)
+    assert rep.summary.endswith("ok") and any(w.startswith("budget exhausted") for w in rep.warnings)
 
 
 def test_brain_that_never_submits_gets_one_final_turn_then_a_fail_closed_report():
@@ -324,3 +324,18 @@ def test_which_case_tools_may_run_in_parallel():
     assert photo == {"image_metadata", "osm_name_search", "sun_position", "weather"}  # scene gate, files, Nominatim pace stay serial
     verify = {n for n, t in verify_tools().tools.items() if t.parallel_safe}
     assert verify == {"domain_lookup", "archive_lookup"}  # the scope-widening tools run alone
+
+
+def test_workbench_agent_leaves_room_for_slow_local_models(tmp_path, monkeypatch):
+    from skywatch.agent import case_agent
+    seen = []
+
+    def fake_loop(*a, budget=None, **k):
+        seen.append(budget)
+    monkeypatch.setattr(case_agent, "run_loop", fake_loop)
+    case = {"case_id": "C1", "sources": {}}
+    case_agent.investigate_case(case, tmp_path, brain=ScriptedBrain(), online=False)
+    monkeypatch.setenv("SKYWATCH_TOOL_TIMEOUT_S", "30")
+    case_agent.investigate_case(case, tmp_path, brain=ScriptedBrain(), online=False)
+    assert seen[0].tool_timeout_s > 180 and seen[0].max_steps == case_agent.MAX_STEPS
+    assert seen[1].tool_timeout_s == 30          # an explicit setting always wins

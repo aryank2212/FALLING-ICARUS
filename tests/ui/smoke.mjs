@@ -83,6 +83,45 @@ check(await page.isVisible("#vagent"), "verify agent button present in Post mode
 await page.click("[data-vm=link]");
 check(!(await page.$("#vagent")), "verify agent button only in Post mode");
 
+// built-in extension tabs (static/ext/*.js): each must open; the interactive ones get a real round trip
+for (const tab of ["shadow", "language", "export", "gnss-trend", "investigate"]) {
+  if (!(await page.$(`nav button[data-pane=${tab}]`))) continue;
+  await page.click(`nav button[data-pane=${tab}]`);
+  check(await page.$eval(`#${tab}`, el => el.classList.contains("on")), `extension tab '${tab}' opens`);
+  if (tab === "shadow") {
+    await page.fill("#shLat", "52.37"); await page.fill("#shLon", "4.90");
+    await page.fill("#shTime", "2026-06-21T11:40:00Z"); await page.fill("#shAz", "0");
+    await page.click("#shGo");
+    await page.waitForSelector("#shOut .banner", { timeout: 10000 });
+    check((await page.textContent("#shOut")).includes("consistent"), "shadow check returns a verdict");
+  }
+  if (tab === "language") {
+    await page.fill("#lgText", "Привіт, як справи? Це тест і все добре");
+    await page.click("#lgGo");
+    await page.waitForSelector("#lgOut table", { timeout: 10000 });
+    check((await page.textContent("#lgOut")).includes("Ukrainian"), "language detection renders");
+  }
+  if (tab === "gnss-trend") {
+    await page.waitForSelector("#gtChart svg", { timeout: 10000 });
+    check(true, "GNSS trend chart renders");
+  }
+  if (tab === "investigate") {
+    // the keys & models panel loads its fields
+    await page.click("#invKeysWrap summary");
+    await page.waitForSelector('#invKeys input[data-key="ANTHROPIC_API_KEY"]', { timeout: 10000 });
+    check(true, "API keys & models panel loads");
+    // RUN gathers everything and then runs the agent in one click (scripted brain = instant)
+    await page.fill("#invText", "smoke seen at 52.5163, 13.3777 this morning");
+    await page.selectOption("#invBrain", "scripted").catch(() => {});
+    await page.click("#invRun");
+    await page.waitForSelector("#invOut #invCands", { timeout: 45000 });
+    await page.waitForFunction(() => (document.querySelector("#invAgentOut") || {}).innerText?.includes("AI agent report"), null, { timeout: 30000 });
+    const out = await page.textContent("#invOut");
+    check(out.includes("CASE-") && out.includes("coordinates") && out.includes("AI agent report"),
+      "RUN builds a case and runs the agent in one click");
+  }
+}
+
 if (await page.$("nav button[data-pane=selftest]")) { // CI copies a fixture extension into static/ext
   await page.click("nav button[data-pane=selftest]");
   check(/\d+ incidents/.test(await page.textContent("#st-count")), "UI extension tab + state hook work");

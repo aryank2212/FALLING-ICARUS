@@ -36,11 +36,27 @@ def _detector():
     return cv2.FaceDetectorYN.create(str(YUNET), "", (320, 320), 0.6, 0.3, 5000)
 
 
-def detect_faces(im: Image.Image, tile: int = 1280) -> list[tuple[int, int, int, int]]:
-    """Face boxes (x0, y0, x1, y1) in pixels. Large images are scanned in overlapping
-    tiles at full resolution so small faces in crowds are not lost to downscaling."""
-    det = _detector()
+def detect_faces(im: Image.Image, tile: int = 1280, flip: bool = True, upscale_small: bool = True) -> list[tuple[int, int, int, int]]:
+    """Face boxes (x0, y0, x1, y1) in pixels, from several passes merged (#52):
+
+    * overlapping full-resolution tiles, so small faces in crowds are not lost to downscaling,
+    * the mirrored image, because detectors find profiles facing one way more readily than the other,
+    * a 2x upscaled pass for images under 800 px, where faces are only a few pixels tall.
+    Blurring a little too much is the safe side here, so passes are unioned, not intersected."""
     arr = np.asarray(im.convert("RGB"))[:, :, ::-1].copy()  # RGB -> BGR
+    boxes = _detect_tiles(arr, tile)
+    w = arr.shape[1]
+    if flip:
+        boxes += [(w - x1, y0, w - x0, y1) for x0, y0, x1, y1 in _detect_tiles(arr[:, ::-1].copy(), tile)]
+    if upscale_small and max(arr.shape[:2]) < 800:
+        import cv2
+        big = cv2.resize(arr, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        boxes += [(x0 // 2, y0 // 2, x1 // 2, y1 // 2) for x0, y0, x1, y1 in _detect_tiles(big, tile)]
+    return _merge(boxes)
+
+
+def _detect_tiles(arr: np.ndarray, tile: int) -> list[tuple[int, int, int, int]]:
+    det = _detector()
     h, w = arr.shape[:2]
     boxes: list[tuple[int, int, int, int]] = []
     step = int(tile * 0.8)
@@ -59,7 +75,51 @@ def detect_faces(im: Image.Image, tile: int = 1280) -> list[tuple[int, int, int,
             for f in faces if faces is not None else []:
                 fx, fy, fw, fh = (int(v) for v in f[:4])
                 boxes.append((x + fx, y + fy, x + fx + fw, y + fy + fh))
-    return _merge(boxes)
+    return boxes
+
+
+class PeopleDetectorUnavailable(RuntimeError):
+    pass
+
+
+def _people_boxes(arr_bgr: np.ndarray) -> list[tuple[int, int, int, int, float]]:
+    """(x0, y0, x1, y1, score) of upright people. OpenCV 4 ships a HOG pedestrian detector; OpenCV 5
+    dropped it, so the optional RF-DETR backend (pip install 'skywatch[vision]') is used instead.
+    The boxes only ever drive blurring: they are not logged, returned to the agent or stored."""
+    import cv2
+    if hasattr(cv2, "HOGDescriptor"):
+        hog = cv2.HOGDescriptor()
+        hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())  # type: ignore[attr-defined]
+        rects, weights = hog.detectMultiScale(arr_bgr, winStride=(8, 8), padding=(8, 8), scale=1.05)
+        return [(int(x), int(y), int(x + w), int(y + h), float(wt))
+                for (x, y, w, h), wt in zip(rects, np.asarray(weights).reshape(-1))]
+    try:
+        from ..perception.rfdetr_tool import _model
+        model, classes = _model()
+    except RuntimeError as e:
+        raise PeopleDetectorUnavailable("person blur needs OpenCV with HOG (4.x) or pip install 'skywatch[vision]'") from e
+    det = model.predict(Image.fromarray(arr_bgr[:, :, ::-1]), threshold=0.35)
+    return [(int(b[0]), int(b[1]), int(b[2]), int(b[3]), float(c))
+            for b, cid, c in zip(det.xyxy, det.class_id, det.confidence) if classes[int(cid)] == "person"]
+
+
+def detect_people(im: Image.Image, heads_only: bool = True) -> list[tuple[int, int, int, int]]:
+    """Person regions, for blurring people whose faces are turned away or too small for the face
+    detector. With ``heads_only`` the top third of each figure (head and shoulders) is returned,
+    which is what identifies someone; otherwise the whole figure."""
+    import cv2
+    arr = np.asarray(im.convert("RGB"))[:, :, ::-1].copy()
+    scale = min(1.0, 1280 / max(arr.shape[:2]))
+    small = cv2.resize(arr, None, fx=scale, fy=scale) if scale < 1 else arr
+    out = []
+    for x0, y0, x1, y1, score in _people_boxes(small):
+        if score < 0.3:
+            continue
+        x0, y0, x1, y1 = (int(v / scale) for v in (x0, y0, x1, y1))
+        if heads_only:
+            y1 = y0 + (y1 - y0) // 3
+        out.append((x0, y0, x1, y1))
+    return _merge(out)
 
 
 def _merge(boxes: list[tuple[int, int, int, int]]) -> list[tuple[int, int, int, int]]:
@@ -119,8 +179,11 @@ class PrivacyResult:
 
 
 def privacy_clean(im: Image.Image, metadata_fields: list[str], regions: list[tuple[float, float, float, float]] | None = None,
-                  blur_faces: bool = True) -> PrivacyResult:
+                  blur_faces: bool = True, people: str = "off") -> PrivacyResult:
+    """``people``: off | heads | full. Adds HOG person regions to the face boxes (see detect_people)."""
     boxes = detect_faces(im) if blur_faces else []
+    if people in ("heads", "full"):
+        boxes = _merge(boxes + detect_people(im, heads_only=people == "heads"))
     manual = [norm_box(*r, im.width, im.height) for r in (regions or [])]
     out = blur_boxes(im, boxes)
     out = blur_boxes(out, manual, pad=0.0)

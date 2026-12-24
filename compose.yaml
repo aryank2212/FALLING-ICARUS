@@ -1,0 +1,45 @@
+# SKYWATCH with Docker Compose (#46).
+#
+#   docker compose up                          synthetic demo on http://localhost:8000
+#   SKYWATCH_LAT=52.05 SKYWATCH_LON=5.15 docker compose --profile live up skywatch-live
+#
+# Keys (Gemini, OpenSky, alert webhooks) go in a git-ignored .env next to this file; it is optional.
+# The dashboard listens on all container interfaces, so analyst login is on: read the token with
+#   docker compose exec skywatch cat /data/keys/dashboard_token
+# The port is published on 127.0.0.1 only. Put a TLS reverse proxy in front before exposing it.
+
+x-common: &common
+  build: .
+  image: skywatch:local
+  restart: unless-stopped
+  env_file:
+    - path: .env
+      required: false
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  skywatch:
+    <<: *common
+    command: ["demo", "--host", "0.0.0.0", "--port", "8000", "--data-dir", "/data"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - skywatch-data:/data
+
+  skywatch-live:
+    <<: *common
+    profiles: ["live"]
+    command: ["serve", "--live", "--lat", "${SKYWATCH_LAT:-}", "--lon", "${SKYWATCH_LON:-}",
+              "--host", "0.0.0.0", "--port", "8000", "--data-dir", "/data"]
+    ports:
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - skywatch-live-data:/data
+
+volumes:
+  skywatch-data:
+  skywatch-live-data:

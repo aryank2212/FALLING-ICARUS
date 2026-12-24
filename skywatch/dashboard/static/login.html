@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SKYWATCH login</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg: #0d1117; --panel: #151b23; --line: #263041; --text: #e6edf3; --dim: #8b98a9; --accent: #7aa2f7; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text);
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 16px; }
+  form { width: 100%; max-width: 340px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 24px; }
+  h1 { font-size: 13px; letter-spacing: .14em; margin: 0 0 4px; }
+  p { color: var(--dim); margin: 0 0 18px; font-size: 13px; }
+  label { display: block; font-size: 12px; color: var(--dim); margin: 12px 0 4px; }
+  input { width: 100%; background: #0f141b; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; font: inherit; }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { margin-top: 18px; width: 100%; background: #233455; color: var(--text); border: 1px solid #3a5487; border-radius: 4px; padding: 9px; font: inherit; cursor: pointer; }
+  #msg { min-height: 1.5em; color: #ff8a80; font-size: 13px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<form id="f">
+  <h1>SKYWATCH</h1>
+  <p>Analyst sign-in. Every action is recorded in the audit log under your name.</p>
+  <label for="analyst">Your name (for the audit log)</label>
+  <input id="analyst" autocomplete="username" maxlength="40" required>
+  <label for="token">Dashboard token</label>
+  <input id="token" type="password" autocomplete="current-password" required>
+  <button type="submit">Sign in</button>
+  <div id="msg" role="status" aria-live="polite"></div>
+</form>
+<script>
+document.getElementById("f").onsubmit = async e => {
+  e.preventDefault();
+  const msg = document.getElementById("msg");
+  msg.textContent = "";
+  try {
+    const r = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ analyst: document.getElementById("analyst").value.trim(), token: document.getElementById("token").value }) });
+    if (r.ok) { location.href = "/"; return; }
+    msg.textContent = r.status === 429 ? "Too many attempts. Wait a few minutes." : ((await r.json().catch(() => ({}))).detail || "Sign-in failed.");
+  } catch (err) { msg.textContent = "Network error."; }
+};
+</script>
+</body>
+</html>
