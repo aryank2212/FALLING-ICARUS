@@ -34,8 +34,9 @@ def run(a: argparse.Namespace) -> int:
 
 
 def register(sub) -> None:
+    from ..config import data_dir
     p = sub.add_parser("audit", help="show or verify the analyst audit log")
-    p.add_argument("--data-dir", default="data/runtime")
+    p.add_argument("--data-dir", default=data_dir())
     p.add_argument("--tail", type=int, default=50)
     p.add_argument("--verify", action="store_true", help="check the hash chain; exit 1 if broken")
     p.set_defaults(fn=run)

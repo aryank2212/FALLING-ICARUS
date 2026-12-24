@@ -135,6 +135,9 @@ evaluation.md, "Ablation").
 | `skywatch/fusion/` | sound delay, matcher, chaining, anomaly triage, calibration, GNSS monitor, TDOA, cross-modal, feedback |
 | `skywatch/pipeline.py` | runs fusion end-to-end over a whole session; `redecide` for instant replay |
 | `skywatch/live.py` | the live engine: one event at a time, final after a settle window, resumes from `storage.py` |
+| `skywatch/config.py` | `skywatch.toml`, `.env` and environment variables, in one order of precedence |
+| `skywatch/log.py`, `skywatch/metrics.py` | text or JSON logs; Prometheus counters (served by `dashboard/routes/ops.py`) |
+| `skywatch/alerts.py`, `skywatch/backup.py` | alert channels and feed-outage notices; backup and restore |
 | `skywatch/agent/` | Brain backends, investigation loop, tools, sanitizer, claim graph, report contract |
 | `skywatch/dashboard/` | FastAPI API + single-page dashboard + phone node page |
 | `skywatch/sim/` | synthetic scenario generator (digital twin, feature level) |

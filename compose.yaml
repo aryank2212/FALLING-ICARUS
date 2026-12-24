@@ -1,16 +1,18 @@
-# SKYWATCH with Docker Compose (#46).
+# SKYWATCH with Docker Compose. Step by step: docs/deployment.md
 #
 #   docker compose up                          synthetic demo on http://localhost:8000
-#   SKYWATCH_LAT=52.05 SKYWATCH_LON=5.15 docker compose --profile live up skywatch-live
+#   docker compose up -d skywatch-live         your own station on http://localhost:8001
+#   docker compose up -d https                 the same with HTTPS on port 443, which phones need for the microphone
 #
-# Keys (Gemini, OpenSky, alert webhooks) go in a git-ignored .env next to this file; it is optional.
-# The dashboard listens on all container interfaces, so analyst login is on: read the token with
+# Settings: copy config/skywatch.example.toml to config/skywatch.toml. Keys (Gemini, OpenSky, alert webhooks) go
+# in a git-ignored .env next to this file. Both are optional for the demo; a live station needs its position.
+# Analyst login is on. Read the token with
 #   docker compose exec skywatch cat /data/keys/dashboard_token
-# The port is published on 127.0.0.1 only. Put a TLS reverse proxy in front before exposing it.
+# SKYWATCH itself is published on 127.0.0.1 only; other machines reach it through the https service.
 
 x-common: &common
   build: .
-  image: skywatch:local
+  image: ${SKYWATCH_IMAGE:-skywatch:local}
   restart: unless-stopped
   env_file:
     - path: .env
@@ -20,11 +22,25 @@ x-common: &common
     - /tmp
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
+  extra_hosts:
+    - "host.docker.internal:host-gateway"    # OLLAMA_HOST=http://host.docker.internal:11434 reaches Ollama on this machine
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+# Paths inside the container. These win over .env, which may have been written for a run outside Docker.
+x-paths: &paths
+  SKYWATCH_HOST: 0.0.0.0
+  SKYWATCH_PORT: "8000"
+  SKYWATCH_DATA_DIR: /data
+  SKYWATCH_DB: /data/adsb.sqlite
+  SKYWATCH_ENV_FILE: /data/keys/settings.env
 
 services:
   skywatch:
     <<: *common
-    command: ["demo", "--host", "0.0.0.0", "--port", "8000", "--data-dir", "/data"]
+    command: ["demo"]
+    environment: *paths
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -32,14 +48,56 @@ services:
 
   skywatch-live:
     <<: *common
-    profiles: ["live"]
-    command: ["serve", "--live", "--lat", "${SKYWATCH_LAT:-}", "--lon", "${SKYWATCH_LON:-}",
-              "--host", "0.0.0.0", "--port", "8000", "--data-dir", "/data"]
+    profiles: ["live", "https", "monitoring"]
+    command: ["serve", "--live"]
+    environment:
+      <<: *paths
+      SKYWATCH_LAT:            # passed on when set in the shell; otherwise [station] in config/skywatch.toml
+      SKYWATCH_LON:
+      SKYWATCH_LOG_FORMAT: ${SKYWATCH_LOG_FORMAT:-json}
+      # Believe the https service about who the client is. Only it and this machine can reach the port.
+      FORWARDED_ALLOW_IPS: "*"
     ports:
       - "127.0.0.1:8001:8000"
     volumes:
       - skywatch-live-data:/data
+      - ./config:/app/config:ro
+
+  https:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on:
+      skywatch-live: {condition: service_healthy}
+    environment:
+      # A public domain name gets a real certificate. A LAN name or IP address gets one from Caddy's own
+      # authority, which browsers warn about once.
+      SKYWATCH_SITE: ${SKYWATCH_SITE:-localhost}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+  prometheus:
+    image: prom/prometheus:v3.8.1
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    depends_on: [skywatch-live]
+    environment:
+      SKYWATCH_METRICS_TOKEN: ${SKYWATCH_METRICS_TOKEN:-}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        printf %s "$$SKYWATCH_METRICS_TOKEN" > /tmp/token
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./deploy/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
 
 volumes:
   skywatch-data:
   skywatch-live-data:
+  caddy-data:
+  prometheus-data:

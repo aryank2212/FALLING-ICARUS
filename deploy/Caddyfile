@@ -1,0 +1,13 @@
+# HTTPS in front of the live station (compose service "https").
+{
+	# A browser that opens https://192.168.1.20 sends no server name; answer it with the one site there is.
+	default_sni {$SKYWATCH_SITE}
+}
+
+{$SKYWATCH_SITE} {
+	encode gzip
+	# Metrics are for the machine itself (http://127.0.0.1:8001/metrics), not for the outside.
+	@private path /metrics /readyz
+	respond @private 404
+	reverse_proxy skywatch-live:8000
+}

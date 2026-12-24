@@ -12,6 +12,9 @@ from fastapi import HTTPException
 
 from ..fusion.matcher import FusionParams, MatchResult
 from ..ingest.node_protocol import NodeRejected, canonical
+from ..log import get_logger
+
+log = get_logger("nodes")
 
 
 def _answer(ev_id: str, r: MatchResult | None, final: bool, **extra: Any) -> dict[str, Any]:
@@ -46,6 +49,7 @@ def accept_live_event(state: Any, payload: Any, detector: Any = None) -> dict[st
             try:
                 ev, st = state.gateway.verify(payload)
             except NodeRejected as e:
+                log.warning("event refused", extra={"node_id": str(payload.get("node_id"))[:64], "reason": str(e)[:200]})
                 raise HTTPException(403, f"rejected: {e}") from e
             except sqlite3.Error as e:   # the replay window could not be saved, so nothing was accepted
                 raise HTTPException(503, "could not store the event; send it again", headers={"Retry-After": "5"}) from e

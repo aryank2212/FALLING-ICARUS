@@ -22,6 +22,7 @@ from typing import Any
 
 from PIL import Image
 
+from ..config import data_dir
 from ..imaging.clean import blur_boxes, detect_faces, enhance, privacy_clean, save_export, select
 from ..imaging.core import Metadata, fit, load, to_jpeg_b64
 from ..imaging.sun import solar_position
@@ -375,7 +376,7 @@ def open_case(path: str | Path, texts: list[str] | None = None, out_dir: str | P
     original, md = load(path)
     faces = detect_faces(original)
     analysis = blur_boxes(original, faces)
-    out = Path(out_dir or Path("data/runtime/photos") / md.sha256[:12])
+    out = Path(out_dir or Path(data_dir()) / "photos" / md.sha256[:12])
     out.mkdir(parents=True, exist_ok=True)
     settings = settings or PhotoSettings()
     texts = [t[:4000] for t in (texts or [])][:10] if settings.use_captions else []

@@ -35,6 +35,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import metrics
 from .fusion.anomaly import Incident, build_incidents, make_incident, same_source
 from .fusion.calibration import NodeCalibration, estimate_offsets
 from .fusion.chaining import Chain, build_chains
@@ -42,10 +43,12 @@ from .fusion.gnss import check_track, interference_map
 from .fusion.matcher import Candidate, FusionParams, MatchResult, decide, score_event
 from .ingest.live_adsb import LiveTracks
 from .ingest.replay import Session
+from .log import get_logger
 from .models import AcousticEvent, Station, Track
 from .pipeline import FusionOutput, _match_all, redecide
 from .storage import Store
 
+log = get_logger("live")
 SETTLE_S = 135.0
 INCIDENT_WINDOW_S = 240.0        # anomaly.build_incidents: no event joins an incident later than this
 CHAIN_GAP_S = 1800.0             # the same aircraft heard again after this long is a new pass, so a new chain
@@ -127,6 +130,9 @@ class LiveEngine:
         self._next = {"calibrate": 0.0, "gnss": 0.0, "trim": 0.0}
         self._stop = threading.Event()
         self.last_error: str | None = None
+        self.started_at = time.time()
+        self.running = False
+        self.ticked_at = time.monotonic()                        # the worker thread is alive (routes/ops.py)
 
     # ------------------------------------------------------------------ start
     def boot(self, now: float | None = None) -> None:
@@ -279,6 +285,8 @@ class LiveEngine:
                 r = decide(ev, cands, p)
         except Exception as e:  # noqa: BLE001 - one odd event must not stop every later one from being decided
             self.last_error = f"scoring {ev.event_id}: {type(e).__name__}: {e}"[:300]
+            metrics.ERRORS.inc(part="scoring")
+            log.exception("event could not be scored", extra={"event_id": ev.event_id})
             cands, covered = [], False
             r = decide(ev, [], p)
         if r.status == "unknown" and not covered:
@@ -356,6 +364,7 @@ class LiveEngine:
             if r.status == "matched":
                 self._to_chain(ev, r)
         del self.pending[ev.event_id]
+        metrics.EVENTS.inc(status=r.status)
         self.carried_notes.pop(ev.event_id, None)
         if changed is not None:
             self.on_incident(changed)
@@ -381,6 +390,9 @@ class LiveEngine:
         if o is None:
             self.open.append(_Open(inc, group))
             self.out.incidents.append(inc)
+            metrics.INCIDENTS.inc(acoustic_class=inc.acoustic_class)
+            log.info("incident opened", extra={"incident_id": inc.incident_id, "acoustic_class": inc.acoustic_class,
+                                               "priority": inc.priority, "event_id": ev.event_id, "node_id": ev.node_id})
         else:  # update in place: others hold a reference to this incident
             o.group = group
             for f in dataclasses.fields(Incident):
@@ -577,6 +589,12 @@ class LiveEngine:
         return inc
 
     # ------------------------------------------------------------------ status and thread
+    def feed_silent_s(self, now: float | None = None) -> float:
+        """Seconds since the last usable ADS-B poll, or since the start if there has been none."""
+        now = time.time() if now is None else now
+        ok = self.poll_ok
+        return max(0.0, now - max(ok[-1] if ok else 0.0, self.started_at))
+
     def status(self, now: float | None = None) -> dict[str, Any]:
         now = time.time() if now is None else now
         oldest = min((e.t_obs for e in self.pending.values()), default=None)
@@ -593,21 +611,27 @@ class LiveEngine:
     def run(self, after_tick: Callable[[], None] = lambda: None) -> None:
         while not self._stop.is_set():
             more = False
+            self.ticked_at = time.monotonic()
             try:
                 more = self.tick()
                 if not more:
                     after_tick()
             except sqlite3.Error as e:  # e.g. disk full: nothing was marked final, so it is retried
                 self.last_error = f"{type(e).__name__}: {e}"
-                print(f"[live] {self.last_error}")
+                self._report(e)
                 self._stop.wait(10)
             except Exception as e:  # noqa: BLE001 - keep deciding
                 self.last_error = f"{type(e).__name__}: {e}"
-                print(f"[live] {self.last_error}")
+                self._report(e)
             if not more:
                 self._stop.wait(1.0)
 
+    def _report(self, e: Exception) -> None:
+        metrics.ERRORS.inc(part="live")
+        log.error("live engine: %s", self.last_error, exc_info=None if isinstance(e, sqlite3.Error) else e)
+
     def start(self, after_tick: Callable[[], None] = lambda: None) -> None:
+        self.running, self.ticked_at = True, time.monotonic()
         threading.Thread(target=self.run, args=(after_tick,), daemon=True, name="skywatch-live").start()
 
     def stop(self) -> None:

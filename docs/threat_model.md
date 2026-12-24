@@ -180,4 +180,5 @@ Residual risk: an analyst can declare a private scene "public". The declaration 
 case (and in the audit log when login is on), the agent can still lock it, and the report is signed.
 
 ## Out of scope (acknowledged)
+- A stolen backup (`skywatch backup`): it holds the signing key, node keys and login token.
 - Physical tampering with nodes, supply-chain compromise of Python packages (CI runs pip-audit, CodeQL and Dependabot, which find known problems only; pin and hash dependencies for deployment), compromise of the LLM provider, denial of service against public APIs.

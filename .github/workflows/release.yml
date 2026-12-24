@@ -1,0 +1,119 @@
+name: Release
+
+# Builds the wheel and the container images for a version tag (v1.2.3) and tests them. Nothing leaves GitHub Actions
+# unless the repository variable SKYWATCH_PUBLISH is "true": then the images go to ghcr.io and a *draft* GitHub
+# release is made. How to release: docs/deployment.md, "Making a release".
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/release.yml, CHANGELOG.md, Dockerfile, compose.yaml, pyproject.toml, "scripts/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.13"
+      - name: Version, tag and changelog agree
+        run: |
+          mkdir -p dist
+          if [ "$GITHUB_REF_TYPE" = tag ]; then python scripts/release_check.py "$GITHUB_REF_NAME" | tee dist/NOTES.md
+          else python scripts/release_check.py; fi
+      - name: Build
+        run: |
+          pip install "build==1.5.1"
+          python -m build
+      - name: The wheel works on its own
+        run: |
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install dist/*.whl
+          cd /tmp
+          test "$(/tmp/venv/bin/skywatch version)" = "skywatch $(/tmp/venv/bin/python -c 'import skywatch; print(skywatch.__version__)')"
+          /tmp/venv/bin/skywatch demo --no-serve --data-dir /tmp/demo
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: dist
+          path: dist/
+
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}   # Raspberry Pi 4 and 5
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - run: docker build -t skywatch:ci .
+      - run: scripts/container_smoke.sh skywatch:ci
+
+  publish-image:
+    needs: [package, image]
+    if: github.ref_type == 'tag' && vars.SKYWATCH_PUBLISH == 'true'
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - name: Build and push
+        env:
+          TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          image=${IMAGE,,}:${GITHUB_REF_NAME#v}-$ARCH
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -t "$image" --label org.opencontainers.image.version="${GITHUB_REF_NAME#v}" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+          docker push "$image"
+
+  publish-release:
+    needs: publish-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: One image name for both architectures
+        run: |
+          image=${IMAGE,,}:${GITHUB_REF_NAME#v}
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$image" "$image-amd64" "$image-arm64"
+      - name: Draft release
+        run: |
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n dist -D dist
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "SKYWATCH ${GITHUB_REF_NAME#v}" --notes-file dist/NOTES.md dist/*.whl dist/*.tar.gz

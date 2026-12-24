@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -80,7 +81,9 @@ class State:
     def live_tick(self) -> None:
         """Slower follow-up work for the live engine: undelivered alerts, and incidents whose evidence is complete."""
         assert self.engine is not None
-        self.alerter.retry_failed()
+        if self.engine.adsb_store is not None:
+            self.alerter.watch_feed(self.engine.feed_silent_s(), self.engine.covered(time.time()))
+        self.alerter.follow_up()
         if self.auto is not None and self.auto.cfg.enabled:
             with self.lock:
                 closed = self.engine.closed_incidents()
