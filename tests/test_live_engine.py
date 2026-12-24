@@ -5,6 +5,7 @@ import pytest
 
 from skywatch.eval.live_bench import adsb_rows, new_engine, replay
 from skywatch.fusion.anomaly import IncidentIds, build_incidents
+from skywatch.fusion.matcher import score_event
 from skywatch.ingest.adsb import AdsbStore
 from skywatch.ingest.live_adsb import AdsbIngester, LiveTracks
 from skywatch.models import AcousticEvent, Station
@@ -117,6 +118,44 @@ def test_crash_and_restart_loses_and_changes_nothing(sc, full_run, tmp_path):
     assert _decisions(b) == _decisions(full_run)
     assert [(i.incident_id, i.event_ids) for i in _in_order(b)] == [(i.incident_id, i.event_ids) for i in _in_order(full_run)]
     assert [c[:3] for c in _chains(b.out.chains)] == [c[:3] for c in _chains(full_run.out.chains)]
+
+
+def test_context_is_scored_afresh_for_a_final_decision(sc, full_run, tmp_path):
+    """What is stored about the events around the one being decided may be cut short (database), from before a
+    clock correction, or from arrival. None of that may reach a final decision, and none of it may be changed."""
+    e = _engine(sc, tmp_path / "c.sqlite")
+    replay(e, sc)
+    kept = dict(e.out.scored)
+    busy = [ev for ev in sc.events if any(n.node_id == ev.node_id for n in e._neighbours(ev, 60.0))]
+    assert len(busy) > 10
+    node = e.stations[busy[0].node_id]
+    node.clock_offset_s += 2.0                       # as after a calibration
+    for ev in busy:
+        st = e.stations[ev.node_id]
+        near = e._context(ev, st, final=True)
+        assert near and all(cands == score_event(n, st, e.world.tracks, e.params) for n, cands in near.values())
+    assert e.out.scored == kept and not e.pending
+    node.clock_offset_s -= 2.0
+    e.out.scored = {k: (ev, []) for k, (ev, _) in kept.items()}      # nothing usable is left of the stored ones
+    for ev in busy:
+        r = e._decide(ev, final=True)
+        assert (r.status, r.icao24, r.p_unknown, r.confidence) == _decisions(full_run)[ev.event_id]
+
+
+def test_a_neighbour_that_cannot_be_scored_does_not_spoil_a_good_event(sc, tmp_path, monkeypatch):
+    import skywatch.live as live
+    e = _engine(sc, tmp_path / "c.sqlite")
+    replay(e, sc)
+    ev, bad = next((a, n[0]) for a in sc.events if e.out.results[e.index[a.event_id]].status == "matched"
+                   and (n := [x for x in e._neighbours(a, 60.0) if x.node_id == a.node_id]))
+
+    def broken(x, *a, **k):
+        if x.event_id == bad.event_id:
+            raise ValueError("odd event")
+        return score_event(x, *a, **k)
+    monkeypatch.setattr(live, "score_event", broken)
+    r = e._decide(ev, final=True)
+    assert r.candidates and r.status != "unscored" and bad.event_id in e.last_error
 
 
 def test_work_per_event_does_not_grow(sc, tmp_path, monkeypatch):

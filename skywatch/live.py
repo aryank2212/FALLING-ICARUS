@@ -5,9 +5,10 @@ chain and incident after each event cost 0.3 s at 1 h of history and grew with e
 handled twice, and nothing else is recomputed:
 
 1. **On arrival** it is written to SQLite, then scored for a *provisional* decision the map can show at once.
-2. **After the settle window** (``SKYWATCH_SETTLE_S``, 135 s: the gateway accepts events up to 120 s late, plus
-   15 s for ADS-B to catch up) it is scored again with the complete tracks and decided for good. Events
-   are finalised in time order, so the outcome does not depend on arrival order and equals batch fusion.
+2. **After the settle window** (``SKYWATCH_SETTLE_S``, 195 s: an event competes with those heard up to 60 s after
+   it, the gateway accepts them up to 120 s late, plus 15 s for ADS-B to catch up) it is scored again with
+   the complete tracks and decided for good. Events are finalised in time order, so the outcome does not
+   depend on arrival order and equals batch fusion.
 
 Only final decisions extend a chain, or open or join an incident. Incidents get a permanent ID
 (``INC-20261223-0007``) when they open and never merge or renumber.
@@ -36,6 +37,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .fusion.anomaly import Incident, build_incidents, make_incident, same_source
+from .fusion.association import CONTEXT_S, associate
 from .fusion.calibration import NodeCalibration, estimate_offsets
 from .fusion.chaining import Chain, build_chains
 from .fusion.gnss import check_track, interference_map
@@ -46,7 +48,7 @@ from .models import AcousticEvent, Station, Track
 from .pipeline import FusionOutput, _match_all, redecide
 from .storage import Store
 
-SETTLE_S = 135.0
+SETTLE_S = CONTEXT_S + 120.0 + 15.0
 INCIDENT_WINDOW_S = 240.0        # anomaly.build_incidents: no event joins an incident later than this
 CHAIN_GAP_S = 1800.0             # the same aircraft heard again after this long is a new pass, so a new chain
 PASS_MARGIN_S = 900.0            # track kept either side of a chain when predicting which other nodes should hear it
@@ -261,19 +263,46 @@ class LiveEngine:
         self.pending[ev.event_id] = ev
         return self._decide(ev)
 
-    def _decide(self, ev: AcousticEvent) -> MatchResult:
+    def _neighbours(self, ev: AcousticEvent, window_s: float) -> list[AcousticEvent]:
+        """Other events within ``window_s`` of ``ev``. Events are kept in arrival order, up to 120 s off time order."""
+        out = []
+        for e in reversed(self.world.events):
+            if e.t_obs < ev.t_obs - window_s - 300.0:
+                break
+            if e.event_id != ev.event_id and abs(e.t_obs - ev.t_obs) <= window_s:
+                out.append(e)
+        return out
+
+    def _context(self, ev: AcousticEvent, st: Station, final: bool) -> dict[str, tuple[AcousticEvent, list[Candidate]]]:
+        """The events ``ev`` competes with, and their candidates. For a final decision these are scored afresh,
+        because the stored ones may date from arrival (positions still missing), from a database that keeps only
+        the best few, or from before a clock correction. Nothing about those events is decided or stored here."""
+        out = {}
+        for e in self._neighbours(ev, CONTEXT_S):
+            if e.node_id != ev.node_id:
+                continue
+            if not final:
+                if e.event_id in self.out.scored:
+                    out[e.event_id] = self.out.scored[e.event_id]
+                continue
+            try:
+                out[e.event_id] = (e, score_event(e, st, self.world.tracks, self.params))
+            except Exception as x:  # noqa: BLE001 - a neighbour that cannot be scored must not spoil this event
+                self.last_error = f"scoring {e.event_id}: {type(x).__name__}: {x}"[:300]
+        return out
+
+    def _decide(self, ev: AcousticEvent, final: bool = False) -> MatchResult:
         st, p = self.stations[ev.node_id], self.params
         t = time.perf_counter()
         covered = self.covered(ev.t_obs)
         try:
             cands = score_event(ev, st, self.world.tracks, p)
-            if p.one_to_one or p.joint_weight:   # these look at neighbouring events as well
-                near = {ev.event_id: (ev, cands)}
-                for e in reversed(self.world.events):
-                    if e.t_obs < ev.t_obs - 600:
-                        break
-                    if e.event_id != ev.event_id and abs(e.t_obs - ev.t_obs) <= 300 and e.event_id in self.out.scored:
-                        near[e.event_id] = self.out.scored[e.event_id]
+            if p.joint_association:
+                near = {ev.event_id: (ev, cands), **self._context(ev, st, final)}
+                r = associate(near, p, only=[ev.event_id])[0]
+            elif p.one_to_one or p.joint_weight:   # these look at neighbouring events as well
+                near = {ev.event_id: (ev, cands), **{e.event_id: self.out.scored[e.event_id] for e in self._neighbours(ev, 300.0)
+                                                        if e.event_id in self.out.scored}}
                 r = next(x for x in redecide(near, p) if x.event_id == ev.event_id)
             else:
                 r = decide(ev, cands, p)
@@ -338,7 +367,7 @@ class LiveEngine:
         return False
 
     def _finalise(self, ev: AcousticEvent) -> None:
-        r = self._decide(ev)
+        r = self._decide(ev, final=True)
         icao, notes = self.carried_notes.get(ev.event_id, (None, []))
         if notes and icao == r.icao24:
             r.notes += [n for n in notes if n not in r.notes]

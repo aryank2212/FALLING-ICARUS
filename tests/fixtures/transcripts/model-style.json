@@ -4,16 +4,16 @@
  "payload": {
   "evidence_assessment": {
    "probabilities": {
-    "uncooperative": 0.979,
+    "uncooperative": 0.98,
     "known_adsb": 0.01,
-    "noise": 0.011
+    "noise": 0.01
    },
    "leading": "uncooperative",
    "aircraft_class": "drone",
    "note": "calibrated on synthetic scenarios from p_aircraft, class certainty, SNR, corroboration and the best ADS-B posterior"
   },
   "incident": {
-   "incident_id": "INC-0011",
+   "incident_id": "INC-0010",
    "event_ids": [
     "node-B-0026"
    ],
@@ -23,9 +23,9 @@
    "t_first": 1765002203.9,
    "t_last": 1765002203.9,
    "acoustic_class": "drone",
-   "max_p_unknown": 0.8606,
+   "max_p_unknown": 0.9631,
    "corroborated": false,
-   "priority": 0.82,
+   "priority": 0.918,
    "lat": 52.05,
    "lon": 5.237742463778473,
    "status": "open",
@@ -36,29 +36,29 @@
     "event_id": "node-B-0026",
     "node_id": "node-B",
     "status": "unknown",
-    "p_unknown": 0.8606,
+    "p_unknown": 0.9631,
     "p_aircraft": 0.9527,
     "acoustic_class": "drone",
     "notes": [
      "no ADS-B track explains this event well enough; queued for investigation"
     ],
     "top_candidate": {
-     "icao24": "45675f",
-     "callsign": "SYN590",
+     "icao24": "41c050",
+     "callsign": "SYN151",
      "expected_class": "jet",
-     "dt_s": -39.91,
-     "sigma_t_s": 16.58,
-     "cpa_range_m": 9031.8,
-     "sound_delay_s": 49.14,
-     "emit_lat": 52.0459143211538,
-     "emit_lon": 5.477272373616035,
-     "predicted_bearing_deg": 91.5,
-     "ll_time": -6.625,
-     "ll_range": -0.266,
+     "dt_s": -48.08,
+     "sigma_t_s": 20.1,
+     "cpa_range_m": 11380.8,
+     "sound_delay_s": 40.04,
+     "emit_lat": 52.105665440590904,
+     "emit_lon": 5.327415252669622,
+     "predicted_bearing_deg": 44.7,
+     "ll_time": -6.782,
+     "ll_range": -0.577,
      "ll_class": -2.996,
      "ll_bearing": 0.0,
-     "log_likelihood": -9.887279028656161,
-     "posterior": 0.084,
+     "log_likelihood": -10.354629778495934,
+     "posterior": 0.0187,
      "ll_doppler": 0.0,
      "predicted_doppler": null
     }
@@ -89,6 +89,10 @@
    "sound_delay_correction": true,
    "wind_speed_mps": 10.0,
    "wind_from_deg": 29.0,
+   "joint_association": true,
+   "noise_prior": 0.35,
+   "noise_posterior": 0.45,
+   "match_noise_limit": 0.2,
    "temperature": 1.0,
    "one_to_one": false,
    "joint_weight": 0.0,
@@ -318,34 +322,14 @@
      "event_id": "node-B-0026",
      "node_id": "node-B",
      "status": "unknown",
-     "confidence": 0.8606,
-     "p_unknown": 0.8606,
+     "confidence": 0.9631,
+     "p_unknown": 0.9631,
      "p_aircraft": 0.9527,
      "acoustic_class": "drone",
      "fused_class": "drone",
      "icao24": null,
      "callsign": null,
      "candidates": [
-      {
-       "icao24": "45675f",
-       "callsign": "SYN590",
-       "expected_class": "jet",
-       "dt_s": -39.91,
-       "sigma_t_s": 16.58,
-       "cpa_range_m": 9031.8,
-       "sound_delay_s": 49.14,
-       "emit_lat": 52.0459143211538,
-       "emit_lon": 5.477272373616035,
-       "predicted_bearing_deg": 91.5,
-       "ll_time": -6.625,
-       "ll_range": -0.266,
-       "ll_class": -2.996,
-       "ll_bearing": 0.0,
-       "log_likelihood": -9.887279028656161,
-       "posterior": 0.084,
-       "ll_doppler": 0.0,
-       "predicted_doppler": null
-      },
       {
        "icao24": "41c050",
        "callsign": "SYN151",
@@ -362,7 +346,27 @@
        "ll_class": -2.996,
        "ll_bearing": 0.0,
        "log_likelihood": -10.354629778495934,
-       "posterior": 0.0526,
+       "posterior": 0.0187,
+       "ll_doppler": 0.0,
+       "predicted_doppler": null
+      },
+      {
+       "icao24": "45675f",
+       "callsign": "SYN590",
+       "expected_class": "jet",
+       "dt_s": -39.91,
+       "sigma_t_s": 16.58,
+       "cpa_range_m": 9031.8,
+       "sound_delay_s": 49.14,
+       "emit_lat": 52.0459143211538,
+       "emit_lon": 5.477272373616035,
+       "predicted_bearing_deg": 91.5,
+       "ll_time": -6.625,
+       "ll_range": -0.266,
+       "ll_class": -2.996,
+       "ll_bearing": 0.0,
+       "log_likelihood": -9.887279028656161,
+       "posterior": 0.0157,
        "ll_doppler": 0.0,
        "predicted_doppler": null
       },
@@ -387,26 +391,6 @@
        "predicted_doppler": null
       },
       {
-       "icao24": "407223",
-       "callsign": "SYN553",
-       "expected_class": "jet",
-       "dt_s": 87.33,
-       "sigma_t_s": 20.28,
-       "cpa_range_m": 11502.5,
-       "sound_delay_s": 49.01,
-       "emit_lat": 52.04600872557673,
-       "emit_lon": 5.412081533985353,
-       "predicted_bearing_deg": 92.1,
-       "ll_time": -13.202,
-       "ll_range": -0.599,
-       "ll_class": -2.996,
-       "ll_bearing": 0.0,
-       "log_likelihood": -16.796025760758898,
-       "posterior": 0.0001,
-       "ll_doppler": 0.0,
-       "predicted_doppler": null
-      },
-      {
        "icao24": "46da79",
        "callsign": "SYN785",
        "expected_class": null,
@@ -422,15 +406,36 @@
        "ll_class": -1.286,
        "ll_bearing": 0.0,
        "log_likelihood": -16.68186488806723,
-       "posterior": 0.0001,
+       "posterior": 0.0,
+       "ll_doppler": 0.0,
+       "predicted_doppler": null
+      },
+      {
+       "icao24": "407223",
+       "callsign": "SYN553",
+       "expected_class": "jet",
+       "dt_s": 87.33,
+       "sigma_t_s": 20.28,
+       "cpa_range_m": 11502.5,
+       "sound_delay_s": 49.01,
+       "emit_lat": 52.04600872557673,
+       "emit_lon": 5.412081533985353,
+       "predicted_bearing_deg": 92.1,
+       "ll_time": -13.202,
+       "ll_range": -0.599,
+       "ll_class": -2.996,
+       "ll_bearing": 0.0,
+       "log_likelihood": -16.796025760758898,
+       "posterior": 0.0,
        "ll_doppler": 0.0,
        "predicted_doppler": null
       }
      ],
-     "null_log_likelihood": -6.174,
+     "null_log_likelihood": -6.074,
      "notes": [
       "no ADS-B track explains this event well enough; queued for investigation"
-     ]
+     ],
+     "p_noise": 0.1338
     }
    },
    "grade": "D",
@@ -607,7 +612,7 @@
       "detections": [
        {
         "event_id": "node-A-0040",
-        "decision": "noise",
+        "decision": "matched",
         "class": "wind"
        },
        {
@@ -669,7 +674,7 @@
       "detections": [
        {
         "event_id": "node-C-0035",
-        "decision": "unknown",
+        "decision": "noise",
         "class": "wind"
        },
        {
@@ -684,7 +689,7 @@
        },
        {
         "event_id": "node-C-0028",
-        "decision": "unknown",
+        "decision": "noise",
         "class": "jet"
        },
        {
@@ -712,14 +717,6 @@
    "origin": "offline:scenario_weather",
    "images": []
   },
-  "osm_nearby {\"lat\": 52.05, \"lon\": 5.237742463778473, \"radius_m\": 3000.0}": {
-   "data": {
-    "features": []
-   },
-   "grade": "C",
-   "origin": "offline:scenario_osm",
-   "images": []
-  },
   "node_health {\"node_id\": \"node-B\"}": {
    "data": {
     "node": {
@@ -745,10 +742,18 @@
    "grade": "A",
    "origin": "local:fusion",
    "images": []
+  },
+  "osm_nearby {\"lat\": 52.05, \"lon\": 5.237742463778473, \"radius_m\": 3000.0}": {
+   "data": {
+    "features": []
+   },
+   "grade": "C",
+   "origin": "offline:scenario_osm",
+   "images": []
   }
  },
  "expected": {
-  "incident_id": "INC-0011",
+  "incident_id": "INC-0010",
   "brain": "hand-written",
   "summary": "node-B heard a source no ADS-B track explains. Human review required.",
   "classification": "Non-cooperative drone (no ADS-B)",
@@ -801,9 +806,9 @@
    "kind": "uncooperative",
    "submitted_confidence": 0.95,
    "assessment": {
-    "uncooperative": 0.979,
+    "uncooperative": 0.98,
     "known_adsb": 0.01,
-    "noise": 0.011
+    "noise": 0.01
    },
    "leading": "uncooperative",
    "disputed": false,
@@ -813,7 +818,7 @@
    "S1": {
     "tool": "fusion_engine",
     "args": {
-     "incident_id": "INC-0011"
+     "incident_id": "INC-0010"
     },
     "grade": "A",
     "origin": "local:fusion",
@@ -882,5 +887,13 @@
    }
   }
  },
- "max_steps": 20
+ "max_steps": 20,
+ "budget": {
+  "max_steps": 20,
+  "max_tool_calls": 40,
+  "timeout_s": 600.0,
+  "tool_timeout_s": 60.0,
+  "workers": 8
+ },
+ "clock_limited": false
 }

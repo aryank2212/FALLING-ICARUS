@@ -8,34 +8,41 @@ for how to produce the numbers that count.
 
 ## Protocol
 
-* Dev seeds [1, 2, 3, 4, 5] are used to grid-search decision thresholds (72 combinations).
+* Dev seeds [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] are used to grid-search decision thresholds (216 combinations).
 * Test seeds [101, 102, 103, 104, 105, 106, 107, 108, 109, 110] are held out, never used during tuning.
 * Each scenario: 1 h, 3 stations, ~45 ADS-B aircraft, 6 drones and 2 transponder-off helicopters
   with no ADS-B, 40 non-aircraft noise events (20% deliberately aircraft-like), unknown node
   clock offsets of up to ±4 s, one spoofed ADS-B track, and one GNSS jamming cluster.
 * The generator's audibility, timing noise and speed of sound differ on purpose from the matcher's assumptions.
 
-Selected thresholds: `null_prior=0.25`, `unknown_threshold=0.6`,
-`noise_threshold=0.55`.
+Selected thresholds: `null_prior=0.25`, `noise_prior=0.35`, `unknown_threshold=0.5`, `noise_posterior=0.45`. The best dev
+objective wins among settings that, in both the standard and the quiet dev skies, flag at least as many
+hidden objects and raise no more noise false alarms than the older one-event-at-a-time matcher. A stricter
+noise setting (`noise_prior=0.5`, `noise_posterior=0.45`) cuts noise false alarms on the dev seeds from about 8%
+to 3%, but flags 79% of hidden objects instead of 87%.
+
+One more limit is fixed rather than searched: an aircraft is only named when p(noise) is below
+`match_noise_limit=0.2`. The simulator barely prefers a value, but on audio rendered from dev seeds 1 to 8
+(`skywatch.eval.audio_e2e`) track F1 is 0.858 without it, 0.890 with it and 0.886 with the older matcher.
 
 ## Held-out results (10 scenarios, 1373 events)
 
 | metric | value |
 |---|---|
-| Track matching precision | **0.818** |
-| Track matching recall | **0.814** |
-| Unknown-event flag precision | **0.563** |
-| Unknown-event flag recall | **0.650** |
-| Hidden objects (drones / dark helicopters) with at least one flagged event | 55/70 (0.786) |
-| False-alarm rate on noise (bird/wind/road flagged unknown) | **0.092** |
-| ADS-B aircraft wrongly flagged unknown | 0.017 |
+| Track matching precision | **0.872** |
+| Track matching recall | **0.839** |
+| Unknown-event flag precision | **0.568** |
+| Unknown-event flag recall | **0.767** |
+| Hidden objects (drones / dark helicopters) with at least one flagged event | 60/70 (0.857) |
+| False-alarm rate on noise (bird/wind/road flagged unknown) | **0.077** |
+| ADS-B aircraft wrongly flagged unknown | 0.033 |
 | Spoofed ADS-B track flagged by GNSS monitor | 10/10 |
-| Nodes self-calibrated / mean abs clock error | 5 / 1.346 s |
-| Multi-station chains | 268 |
-| Fusion latency, mean per event | 11.42 ms |
-| Event to finished report (scripted brain) | 50.1 ms mean, 75.4 ms max |
+| Nodes self-calibrated / mean abs clock error | 6 / 1.156 s |
+| Multi-station chains | 284 |
+| Fusion latency, mean per event | 5.29 ms |
+| Event to finished report (scripted brain) | 175.4 ms mean, 316.4 ms max |
 
-Outcome counts (truth -> decision): `{"adsb->matched": 810, "adsb->noise": 45, "adsb->unknown": 15, "noise->matched": 23, "noise->noise": 340, "noise->unknown": 37, "unknown->matched": 33, "unknown->noise": 3, "unknown->unknown": 67}`
+Outcome counts (truth -> decision): `{"adsb->matched": 806, "adsb->noise": 35, "adsb->unknown": 29, "noise->matched": 14, "noise->noise": 355, "noise->unknown": 31, "unknown->matched": 17, "unknown->noise": 7, "unknown->unknown": 79}`
 
 ### Aircraft class: acoustic classifier alone
 
@@ -52,22 +59,59 @@ Accuracy: **0.752** over 973 aircraft events.
 
 | class | precision | recall | F1 | support |
 |---|---|---|---|---|
-| jet | 0.932 | 0.868 | 0.899 | 506 |
-| prop | 0.812 | 0.909 | 0.858 | 209 |
-| helicopter | 0.912 | 0.850 | 0.880 | 207 |
-| drone | 0.976 | 0.804 | 0.882 | 51 |
+| jet | 0.962 | 0.895 | 0.927 | 506 |
+| prop | 0.831 | 0.919 | 0.873 | 209 |
+| helicopter | 0.917 | 0.903 | 0.910 | 207 |
+| drone | 0.978 | 0.882 | 0.928 | 51 |
 
-Accuracy: **0.870** over 973 aircraft events.
+Accuracy: **0.901** over 973 aircraft events.
 
-The acoustic "classifier" in simulation is a confusion model whose accuracy falls with range (it stands in for PANNs/AST, which have not yet been measured on real recordings here). Fusion raised class accuracy from 0.752 to 0.870: a matched ADS-B emitter category is better evidence than a distant, blurry sound. Drones never match (they carry no ADS-B), so their class always comes from acoustics alone.
+The acoustic "classifier" in simulation is a confusion model whose accuracy falls with range (it stands in for PANNs/AST, which have not yet been measured on real recordings here). Fusion raised class accuracy from 0.752 to 0.901: a matched ADS-B emitter category is better evidence than a distant, blurry sound. Drones never match (they carry no ADS-B), so their class always comes from acoustics alone.
 
 ## Ablation: sound-delay correction off (same test set)
 
 | metric | with correction | without |
 |---|---|---|
-| Track matching F1 | 0.816 | 0.668 |
-| Unknown flag F1 | 0.604 | 0.487 |
-| ADS-B wrongly flagged unknown | 0.017 | 0.048 |
+| Track matching F1 | 0.855 | 0.661 |
+| Unknown flag F1 | 0.653 | 0.502 |
+| ADS-B wrongly flagged unknown | 0.033 | 0.083 |
+
+## Joint association vs. one event at a time
+
+The matcher explains all events of a node together (`fusion/association.py`): one aircraft pass causes at
+most one event, and bird, wind and road noise compete with aircraft as causes. The older matcher decided
+each event alone and cut noise on the classifier output. Both run on the same 10 held-out seeds
+(101 to 110), each with its own tuned thresholds. Brackets are 95% intervals from resampling
+seeds; the change is paired. Wrong-aircraft rate is the share of ADS-B aircraft events matched to a
+different aircraft.
+
+* **standard**: 45 aircraft per hour, three nodes
+* **quiet**: 15 aircraft per hour, three nodes
+* **busy**: 120 aircraft per hour, three nodes
+* **single_mic**: 45 aircraft per hour, one node without bearings
+
+| sky | metric | one at a time | joint | change |
+|---|---|---|---|---|
+| standard | Track matching F1 | 0.816 | 0.855 [0.827, 0.880] | +0.040 [+0.028, +0.051] |
+| standard | Wrong-aircraft rate | 0.117 | 0.087 [0.065, 0.112] | -0.030 [-0.042, -0.017] |
+| standard | Unknown flag F1 | 0.604 | 0.653 [0.567, 0.728] | +0.049 [-0.008, +0.114] (not significant) |
+| standard | Noise false-alarm rate | 0.092 | 0.077 [0.052, 0.105] | -0.015 [-0.037, +0.010] (not significant) |
+| standard | Hidden objects flagged | 0.786 | 0.857 [0.795, 0.911] | +0.071 [+0.000, +0.149] (not significant) |
+| quiet | Track matching F1 | 0.858 | 0.888 [0.850, 0.921] | +0.030 [-0.000, +0.066] (not significant) |
+| quiet | Wrong-aircraft rate | 0.049 | 0.030 [0.011, 0.054] | -0.019 [-0.046, +0.004] (not significant) |
+| quiet | Unknown flag F1 | 0.719 | 0.761 [0.717, 0.811] | +0.041 [+0.003, +0.087] |
+| quiet | Noise false-alarm rate | 0.113 | 0.080 [0.058, 0.105] | -0.033 [-0.050, -0.015] |
+| quiet | Hidden objects flagged | 0.960 | 0.946 [0.907, 0.987] | -0.014 [-0.056, +0.028] (not significant) |
+| busy | Track matching F1 | 0.734 | 0.793 [0.772, 0.811] | +0.058 [+0.046, +0.070] |
+| busy | Wrong-aircraft rate | 0.206 | 0.159 [0.140, 0.180] | -0.047 [-0.062, -0.030] |
+| busy | Unknown flag F1 | 0.299 | 0.412 [0.364, 0.469] | +0.113 [+0.076, +0.154] |
+| busy | Noise false-alarm rate | 0.045 | 0.055 [0.037, 0.072] | +0.010 [-0.010, +0.028] (not significant) |
+| busy | Hidden objects flagged | 0.351 | 0.622 [0.547, 0.700] | +0.270 [+0.219, +0.320] |
+| single_mic | Track matching F1 | 0.769 | 0.811 [0.771, 0.850] | +0.042 [+0.024, +0.064] |
+| single_mic | Wrong-aircraft rate | 0.150 | 0.116 [0.095, 0.134] | -0.034 [-0.054, -0.011] |
+| single_mic | Unknown flag F1 | 0.526 | 0.629 [0.496, 0.728] | +0.102 [-0.009, +0.220] (not significant) |
+| single_mic | Noise false-alarm rate | 0.062 | 0.062 [0.034, 0.091] | +0.000 [-0.029, +0.036] (not significant) |
+| single_mic | Hidden objects flagged | 0.500 | 0.733 [0.556, 0.879] | +0.233 [+0.071, +0.390] |
 
 ## Ablation: weather-blind sound speed (same test set)
 
@@ -76,31 +120,11 @@ propagates sound with them. Weather-blind matching assumes 15 C in still air.
 
 | metric | with weather | weather-blind |
 |---|---|---|
-| Track matching F1 | 0.8157 | 0.8145 |
-| Unknown flag F1 | 0.6036 | 0.6036 |
+| Track matching F1 | 0.8553 | 0.8555 |
+| Unknown flag F1 | 0.6529 | 0.6527 |
 
-The gain is small because loudness-peak picking (seconds) dominates the timing error, not the
-sound-speed error (well under a second at 10 km). It grows with range and wind speed.
-
-## Variant: one pass, one event per node (same test set, same thresholds)
-
-`one_to_one=True` lets each aircraft pass explain at most one event per node (Hungarian assignment
-per conflict group, `fusion/assignment.py`). It is **off by default**; toggle it in the dashboard's
-Replay tab (instant) or with `FusionParams(one_to_one=True)`.
-
-| metric | default (greedy) | one-to-one |
-|---|---|---|
-| Track matching precision | 0.818 | 0.875 |
-| Track matching recall | 0.814 | 0.829 |
-| Track matching F1 | 0.816 | 0.851 |
-| Unknown flag F1 | 0.604 | 0.583 |
-| Noise false-alarm rate | 0.092 | 0.122 |
-| Objective | 0.5492 | 0.5493 |
-
-It removes many wrong-aircraft matches, but an event that loses its pass usually has nothing else
-to explain it and becomes "unknown", which raises noise false alarms. The objective is a tie, and
-false alarms are what wear out an analyst, so the default stays greedy. Use one-to-one when the
-question is "which aircraft was that?" rather than "what should I look at?".
+The two are within noise of each other: loudness-peak picking (seconds) dominates the timing error, not the
+sound-speed error (well under a second at 10 km), which grows with range and wind speed.
 
 ## Variant: Doppler-shift cue (same test set, same thresholds)
 
@@ -111,78 +135,69 @@ events with a ratio also get a lower bound on source speed. **Off by default**; 
 
 | metric | default | with Doppler |
 |---|---|---|
-| Track matching precision | 0.818 | 0.826 |
-| Track matching F1 | 0.816 | 0.821 |
-| Unknown flag F1 | 0.604 | 0.606 |
-| Noise false-alarm rate | 0.092 | 0.107 |
-| Objective | 0.5492 | 0.5492 |
+| Track matching precision | 0.872 | 0.867 |
+| Track matching F1 | 0.855 | 0.852 |
+| Unknown flag F1 | 0.653 | 0.639 |
+| Noise false-alarm rate | 0.077 | 0.083 |
+| Objective | 0.5878 | 0.5798 |
 
-Doppler removes wrong-aircraft matches. Some of those events are really noise (a car, a bird) that the
-acoustic classifier called aircraft-like; with the false match gone nothing explains them and they are
-flagged unknown, so noise false alarms rise. Same trade-off as one-to-one assignment, same default.
+Distant aircraft of any kind have a ratio close to 1, so the ratio rarely tells two candidates apart, and
+an unidentified slow source looks like a distant airliner. It does not earn a place in the default.
 
 ## Posterior calibration (held-out test set)
 
 Is "p = 0.8" right 80% of the time? Temperature T divides every log-likelihood before the
 posterior is normalised. It is fit on dev seeds by minimising the negative log posterior of the true
-hypothesis: **T = 1.0** (dev NLL 0.506 at T = 1, 0.506 at the best T).
+hypothesis: **T = 0.8409** (dev NLL 0.435 at T = 1, 0.424 at the best T).
 T = 1 means the likelihood model is already calibrated on this generator and nothing is rescaled.
 
 | question | n | ECE | Brier |
 |---|---|---|---|
-| best candidate is the true aircraft | 973 | 0.035 | 0.106 |
-| p(unknown) vs. truly no ADS-B | 973 | 0.042 | 0.048 |
+| best candidate is the true aircraft | 973 | 0.047 | 0.085 |
+| p(unknown) vs. truly no ADS-B | 973 | 0.068 | 0.049 |
 
 ### Reliability: best-candidate posterior
 
 | predicted | n | mean predicted | observed |
 |---|---|---|---|
-| 0.0-0.1 | 60 | 0.01 | 0.03 |
-| 0.1-0.2 | 10 | 0.15 | 0.20 |
-| 0.2-0.3 | 14 | 0.25 | 0.43 |
-| 0.3-0.4 | 24 | 0.36 | 0.25 |
-| 0.4-0.5 | 54 | 0.45 | 0.56 |
-| 0.5-0.6 | 76 | 0.55 | 0.64 |
-| 0.6-0.7 | 89 | 0.65 | 0.62 |
-| 0.7-0.8 | 88 | 0.75 | 0.80 |
-| 0.8-0.9 | 134 | 0.85 | 0.87 |
-| 0.9-1.0 | 424 | 0.97 | 0.98 |
+| 0.0-0.1 | 69 | 0.01 | 0.07 |
+| 0.1-0.2 | 18 | 0.16 | 0.22 |
+| 0.2-0.3 | 21 | 0.25 | 0.33 |
+| 0.3-0.4 | 35 | 0.35 | 0.34 |
+| 0.4-0.5 | 44 | 0.45 | 0.52 |
+| 0.5-0.6 | 65 | 0.55 | 0.66 |
+| 0.6-0.7 | 60 | 0.65 | 0.87 |
+| 0.7-0.8 | 62 | 0.75 | 0.85 |
+| 0.8-0.9 | 103 | 0.85 | 0.91 |
+| 0.9-1.0 | 496 | 0.98 | 0.98 |
 
 ### Reliability: p(unknown)
 
 | predicted | n | mean predicted | observed |
 |---|---|---|---|
-| 0.0-0.1 | 696 | 0.03 | 0.02 |
-| 0.1-0.2 | 94 | 0.14 | 0.06 |
-| 0.2-0.3 | 48 | 0.25 | 0.10 |
-| 0.3-0.4 | 24 | 0.35 | 0.25 |
-| 0.4-0.5 | 16 | 0.44 | 0.19 |
-| 0.5-0.6 | 12 | 0.54 | 0.33 |
-| 0.6-0.7 | 8 | 0.64 | 0.38 |
-| 0.7-0.8 | 8 | 0.74 | 0.62 |
-| 0.8-0.9 | 9 | 0.84 | 0.78 |
-| 0.9-1.0 | 58 | 0.98 | 0.90 |
+| 0.0-0.1 | 635 | 0.03 | 0.01 |
+| 0.1-0.2 | 109 | 0.15 | 0.06 |
+| 0.2-0.3 | 49 | 0.25 | 0.02 |
+| 0.3-0.4 | 45 | 0.34 | 0.09 |
+| 0.4-0.5 | 20 | 0.44 | 0.30 |
+| 0.5-0.6 | 12 | 0.55 | 0.25 |
+| 0.6-0.7 | 10 | 0.67 | 0.50 |
+| 0.7-0.8 | 12 | 0.77 | 0.58 |
+| 0.8-0.9 | 14 | 0.84 | 0.57 |
+| 0.9-1.0 | 67 | 0.99 | 0.88 |
 
 Calibration on synthetic data says the likelihood terms match the generator, not the world. Re-fit T on
 labelled real recordings (`skywatch calibration --session DIR`) before trusting real-world posteriors.
 
-## Untuned defaults (same test set)
+## Top 5 threshold settings on dev (that pass the no-worse rule)
 
-| metric | tuned | defaults |
-|---|---|---|
-| Track matching F1 | 0.816 | 0.822 |
-| Unknown flag F1 | 0.604 | 0.582 |
-| Noise false-alarm rate | 0.092 | 0.122 |
-
-## Top 5 threshold settings on dev
-
-| null_prior | unknown_thr | noise_thr | objective | track F1 | unknown F1 | noise FAR |
-|---|---|---|---|---|---|---|
-| 0.25 | 0.6 | 0.55 | 0.5524 | 0.8392 | 0.5794 | 0.075 |
-| 0.5 | 0.7 | 0.55 | 0.5493 | 0.8366 | 0.5741 | 0.075 |
-| 0.1 | 0.4 | 0.55 | 0.5437 | 0.839 | 0.5577 | 0.075 |
-| 0.25 | 0.5 | 0.55 | 0.5413 | 0.8372 | 0.5536 | 0.075 |
-| 0.25 | 0.4 | 0.55 | 0.5401 | 0.8354 | 0.5574 | 0.085 |
+| null_prior | noise_prior | unknown_thr | noise_post | objective | track F1 | unknown F1 | noise FAR | hidden objects |
+|---|---|---|---|---|---|---|---|---|
+| 0.25 | 0.35 | 0.5 | 0.45 | 0.6007 | 0.8739 | 0.664 | 0.0725 | 0.8671 |
+| 0.25 | 0.5 | 0.5 | 0.55 | 0.5951 | 0.8709 | 0.6574 | 0.0813 | 0.8671 |
+| 0.4 | 0.35 | 0.6 | 0.35 | 0.5938 | 0.8745 | 0.6494 | 0.0788 | 0.8531 |
+| 0.4 | 0.35 | 0.7 | 0.35 | 0.5936 | 0.875 | 0.6439 | 0.07 | 0.8182 |
+| 0.25 | 0.5 | 0.6 | 0.55 | 0.5934 | 0.8719 | 0.6484 | 0.0737 | 0.8392 |
 
 ## Regression gate (CI)
 

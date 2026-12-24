@@ -78,10 +78,11 @@ event and nothing lost on a restart.
 1. **Accept.** The event is committed to SQLite, then answered. If the answer gets lost, the phone sends the same signed
    bytes again and gets the stored result; if the event could not be stored it gets a 503 and retries (for up to 115 s).
 2. **Provisional decision** at once, for the map.
-3. **Final decision** 135 s after the sound (`SKYWATCH_SETTLE_S`): the gateway accepts events up to 120 s late, and by then
+3. **Final decision** 195 s after the sound (`SKYWATCH_SETTLE_S`): the gateway accepts events up to 120 s late, and by then
    the ADS-B track around the event is complete. Events are finalised in time order, so arrival order does not matter and
-   the result equals batch fusion with the same parameters and clock offsets (`tests/test_live_engine.py`). The optional
-   cross-event modes (one-to-one, joint) look at events within 5 minutes only, so they can differ from batch.
+   the result equals batch fusion with the same parameters and clock offsets (`tests/test_live_engine.py`). Joint
+   association weighs an event against those within 60 s of it at its node, in batch and live alike. The older optional
+   modes (one-to-one, joint weight) look at events within 5 minutes only, so they can differ from batch.
 4. **Chains and incidents** grow from final decisions only. An incident gets a permanent ID (`INC-20261223-0007`) and never
    merges or renumbers. The automatic agent queue gets it once it is closed; alerts go out as soon as it is final, and an
    undelivered alert is sent again (10 tries, 1 min to 1 h apart).
@@ -98,12 +99,13 @@ new version used from then on; earlier decisions keep the version they were made
 **Investigations** run in a background queue (`dashboard/jobs.py`). `POST /api/investigate/{id}` answers with the report if
 it is ready within 10 s, otherwise with 202 and a job. Unfinished live jobs resume after a restart.
 
-Cost per event on synthetic data (`skywatch live-bench`, 24 h, 3,343 events, median, 4-core cloud VM): 7 ms on arrival and
-11 ms for the final decision, the same in the first and last four hours.
+Cost per event on synthetic data (`skywatch live-bench`, 24 h, 3,343 events, median, 4-core cloud VM): 5 ms on arrival and
+15 to 18 ms for the final decision, which scores the events around it again (95% take under 40 ms). Neither grows with
+history by more than a few ms from the first four hours to the last.
 
 | setting | default | meaning |
 |---|---|---|
-| `SKYWATCH_SETTLE_S` | 135 | seconds before a decision is final |
+| `SKYWATCH_SETTLE_S` | 195 | seconds before a decision is final |
 | `SKYWATCH_LIVE_HOURS` | 24 | hours kept in memory; everything stays in the database |
 | `ADSB_FALLBACK` | the other keyless provider | `none` to never ask a second service |
 | `SKYWATCH_RETENTION_DAYS` | unset (keep all) | delete older ADS-B positions, except around incidents |
@@ -121,7 +123,7 @@ evaluation.md, "Ablation").
 | `skywatch/models.py` | Station, Track, AcousticEvent, class taxonomy, ADS-B category → class |
 | `skywatch/ingest/` | ADS-B poller/store/recorder, signed node protocol, WAV event extraction, replay sessions |
 | `skywatch/perception/` | audio classifier (PANNs / heuristic), RF-DETR, Grounding DINO, trigger gate |
-| `skywatch/fusion/` | sound delay, matcher, chaining, anomaly triage, calibration, GNSS monitor, TDOA, cross-modal, feedback |
+| `skywatch/fusion/` | sound delay, matcher, joint association, chaining, anomaly triage, calibration, GNSS monitor, TDOA, cross-modal, feedback |
 | `skywatch/pipeline.py` | runs fusion end-to-end over a whole session; `redecide` for instant replay |
 | `skywatch/live.py` | the live engine: one event at a time, final after a settle window, resumes from `storage.py` |
 | `skywatch/agent/` | Brain backends, investigation loop, tools, sanitizer, claim graph, report contract |
@@ -142,7 +144,28 @@ evaluation.md, "Ablation").
 | 7 | Federated learning | prototype (`perception/federated.py`): nodes train the shared linear probe locally and send only weights; coordinate-wise trimmed mean. Synthetic: one weight-scaling attacker takes FedAvg to 0% accuracy, trimmed mean stays at 100% (`skywatch federated-demo`). No secure aggregation or differential privacy |
 | 8 | Cross-modal verification | wired end to end (`perception/vision_link.py`): a node keyframe is gated, run through RF-DETR (airborne classes only), and checked against the matched aircraft's bearing and range using `<data_dir>/cameras.json`; mismatches are noted on the event, results at `/api/vision`. Keyframes are dropped after processing |
 
+## Joint association
+
+`fusion/association.py` explains all of a node's events together. Every event has exactly one cause: an ADS-B
+track pass, an aircraft without ADS-B, or noise. A pass causes at most one event. Belief propagation gives the
+probability of each cause. It replaced deciding each event alone, which gave one aircraft to several events and
+only cut noise on the classifier output. In live mode a new event is weighed together with the node's events of
+the last 15 minutes, so an earlier match can be revised when a better-fitting event arrives.
+An aircraft is only named when p(noise) is below `match_noise_limit` (0.2), a stricter limit than the one for asking
+a human to look (`noise_posterior`). With a single limit, faint noise on rendered audio was matched to passing aircraft.
+`FusionParams(joint_association=False)` restores the older matcher. Numbers for four kinds of sky are in
+[evaluation.md](evaluation.md).
+
 ## Negative results worth keeping
+
+- **Hungarian one-to-one assignment (#8, `fusion/assignment.py`).** It gives the fewest wrong-aircraft matches,
+  but keeps no probabilities: the event that loses its aircraft falls to "unknown", which raised noise false alarms
+  from 9% to 12%. Joint association replaced it.
+- **A perfect clock.** Giving the matcher the true clock offsets on 24 dev seeds changed track F1 by less than 0.003.
+  Loudness-peak picking dominates the timing error, so better clock estimates will not reduce wrong matches.
+- **Loudness as a range cue.** SNR raised track F1 by 0.009 at best with 6 dB of added level noise and left
+  wrong-aircraft matches almost unchanged (148 to between 141 and 144). The simulator's loudness depends on range alone, and real
+  microphones are uncalibrated, so it is not used.
 
 - **Joint multi-node likelihood (#9, `fusion/joint.py`).** Crediting a candidate track with corroboration from
   other nodes (capped, positive-only log Bayes factors for the same pass) made matching worse at every weight on
