@@ -129,7 +129,7 @@ def cutouts(folder: Path, chosen: dict[str, list[str]], boxes: Boxes) -> list[tu
         a = np.asarray(im.crop((x0 - m, y0 - m, x1 + m, y1 + m)))
         q = max(3, m // 2)
         ring = np.concatenate([p.reshape(-1, 3) for p in (a[:q], a[-q:], a[:, :q], a[:, -q:])])
-        if ring.std(0).max() <= 14:
+        if float(np.max(np.std(ring, axis=0))) <= 14:
             out.append((Image.fromarray(a), x1 - x0, m, ring.mean(0)))
     return out
 
