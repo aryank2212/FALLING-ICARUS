@@ -17,7 +17,7 @@ Physics, deliberately simple:
   at their node, time, duration and SNR.
 No Doppler, no ground effect, no frequency-dependent absorption (the spectrum does not
 dull with range), no refraction by wind or temperature gradients. Treat class accuracy on this audio
-as a plumbing check: the sound models are hand-made, so the band heuristic scoring well
+as a plumbing check: the sound models are hand-made, so a classifier scoring well
 or badly on them says little about real recordings. Detection and timing are what this
 render is for.
 

@@ -51,7 +51,7 @@ def cmd_eval(a: argparse.Namespace) -> int:
 def register(sub) -> None:
     p = sub.add_parser("train-probe", help="train a linear-probe audio classifier on <dir>/<class>/*.wav")
     p.add_argument("--clips", required=True)
-    p.add_argument("--features", choices=["spectral", "panns_embedding", "panns_labels"], default="spectral",
+    p.add_argument("--features", choices=["yamnet", "bands", "spectral", "panns_embedding", "panns_labels"], default="yamnet",
                    help="panns_labels = learn the AudioSet->class map (class-map tuning); needs .[audio]")
     p.add_argument("--out", default="data/models/audio_probe.json")
     p.add_argument("--test-frac", type=float, default=0.3)
@@ -59,6 +59,6 @@ def register(sub) -> None:
     p.set_defaults(fn=cmd_train)
     p = sub.add_parser("audio-eval", help="per-class precision/recall of an audio backend on labelled clips")
     p.add_argument("--clips", required=True)
-    p.add_argument("--backend", choices=["bands", "panns", "probe", "auto"], default="auto")
+    p.add_argument("--backend", choices=["yamnet", "bands", "panns", "probe", "auto"], default="auto")
     p.add_argument("--probe", help="probe JSON for --backend probe")
     p.set_defaults(fn=cmd_eval)

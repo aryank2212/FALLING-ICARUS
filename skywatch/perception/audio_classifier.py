@@ -2,24 +2,33 @@
 
 It identifies a CLASS of source, never an individual airframe.
 
-Backends:
-* PannsClassifier: PANNs CNN14 pretrained on AudioSet (pip install skywatch[audio]).
-  AudioSet labels are mapped to our classes. AudioSet has no "drone" label, so drone
-  scores come from proxies (buzz/insect/power tool) and need fine-tuning on real drone
-  recordings before they mean much.
-* classify_bands: a crude spectral heuristic over 8 octave bands, used when PANNs is
-  not installed or a node only sends band energies. Treat its output as weak evidence.
+Backends of classify_clip, in the order "auto" tries them:
+* probe: a probe you trained yourself (`skywatch train-probe`), when its file exists.
+* yamnet: the default. YAMNet embeddings (perception/yamnet.py) and a linear head trained on
+  openly licensed real recordings (tools/train_audio.py; results in docs/audio-classifier.md).
+  Both files ship with the package and run on OpenCV, so no extra is needed.
+* bands: 8 octave-band levels and a logistic regression. What a node that only sends band
+  energies gets. Weak evidence.
+
+panns (CNN14, pip install skywatch[audio]) runs only when asked for by name: it maps AudioSet
+labels to our classes by hand, and has not been measured on real recordings here.
 """
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from functools import lru_cache
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..models import ALL_CLASSES
+
+if TYPE_CHECKING:
+    from .probe import LinearProbe
+
+MODELS = Path(__file__).resolve().parent.parent / "data" / "models"
 
 BAND_EDGES_HZ = [20, 63, 125, 250, 500, 1000, 2000, 4000, 8000]  # 8 bands
 
@@ -34,29 +43,13 @@ def band_energies_db(x: np.ndarray, sr: int) -> list[float]:
     return out
 
 
-def _softmax(scores: dict[str, float], temp: float = 1.0) -> dict[str, float]:
-    m = max(scores.values())
-    e = {k: math.exp((v - m) / temp) for k, v in scores.items()}
-    z = sum(e.values())
-    return {k: round(v / z, 4) for k, v in e.items()}
-
-
 def classify_bands(band_db: Sequence[float]) -> dict[str, float]:
-    """Heuristic class probabilities from 8 octave-band levels (dB, any reference)."""
+    """Class probabilities from 8 octave-band levels (dB, any reference; only the shape is used).
+
+    A logistic regression trained on real recordings (tools/train_audio.py). Eight bands cannot tell
+    these classes apart well, so its probabilities are deliberately flat: weak evidence, stated as such."""
     b = np.asarray(band_db, dtype=float)
-    r = b - b.mean()  # spectral shape only
-    low, lowmid, mid, high = r[0:2].mean(), r[2:4].mean(), r[4:6].mean(), r[6:8].mean()
-    peakiness = float(r.max() - np.sort(r)[-2])  # one dominant band -> tonal/narrow source
-    scores = {
-        "wind": 1.6 * r[0] - 0.8 * mid - 0.8 * high,
-        "jet": 0.9 * low + 0.9 * lowmid - 0.5 * high,
-        "helicopter": 1.1 * low + 0.6 * lowmid - 0.4 * mid + 0.2 * peakiness,
-        "prop": 0.4 * low + 1.1 * lowmid + 0.5 * mid - 0.6 * high,
-        "road": 1.0 * mid + 0.4 * lowmid - 0.5 * low,
-        "drone": 1.2 * high + 0.4 * mid - 0.6 * low + 0.3 * peakiness,
-        "bird": 1.3 * r[7] + 0.6 * peakiness - 0.8 * low - 0.4 * lowmid,
-    }
-    return _softmax(scores, temp=6.0)
+    return _shipped("audio_bands.json").probs((b - b.mean())[None, :])
 
 
 # AudioSet label -> our class (weights for fuzzy proxies)
@@ -80,14 +73,20 @@ def _panns():
     return AudioTagging(checkpoint_path=None, device="cpu"), list(labels)
 
 
+@lru_cache(maxsize=4)
+def _shipped(name: str) -> LinearProbe:
+    from .probe import LinearProbe
+    return LinearProbe.load(MODELS / name)
+
+
 def classify_clip(x: np.ndarray, sr: int, backend: str = "auto") -> tuple[dict[str, float], str]:
     """Classify a mono float clip. Returns (probs, backend_used).
 
     A trained linear probe ($SKYWATCH_AUDIO_PROBE, default data/models/audio_probe.json; see
-    perception/probe.py) is preferred when present and its features can be computed."""
+    perception/probe.py) is preferred when present and its features can be computed; then the
+    shipped YAMNet classifier."""
     if backend in ("auto", "probe"):
         import os
-        from pathlib import Path
         path = Path(os.environ.get("SKYWATCH_AUDIO_PROBE", "data/models/audio_probe.json"))
         if path.exists():
             from .probe import LinearProbe
@@ -99,18 +98,16 @@ def classify_clip(x: np.ndarray, sr: int, backend: str = "auto") -> tuple[dict[s
                     raise
         elif backend == "probe":
             raise RuntimeError(f"no trained probe at {path}: run skywatch train-probe")
-    if backend in ("auto", "panns"):
-        try:
-            model, labels = _panns()
-            if sr != 32000:
-                n = int(len(x) * 32000 / sr)
-                x = np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x)
-            clip, _ = model.inference(x[None, :].astype(np.float32))
-            p = dict(zip(labels, clip[0]))
-            scores = {c: sum(w * float(p.get(lbl, 0.0)) for lbl, w in m.items()) for c, m in AUDIOSET_MAP.items()}
-            z = sum(scores.values()) + 1e-9
-            return {c: round(scores.get(c, 0.0) / z, 4) for c in ALL_CLASSES}, "panns-cnn14"
-        except RuntimeError:
-            if backend == "panns":
-                raise
-    return classify_bands(band_energies_db(x, sr)), "band-heuristic"
+    if backend in ("auto", "yamnet"):
+        return _shipped("audio_head.json").classify(x, sr), "yamnet"
+    if backend == "panns":
+        model, labels = _panns()
+        if sr != 32000:
+            n = int(len(x) * 32000 / sr)
+            x = np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x)
+        clip, _ = model.inference(x[None, :].astype(np.float32))
+        p = dict(zip(labels, clip[0]))
+        scores = {c: sum(w * float(p.get(lbl, 0.0)) for lbl, w in m.items()) for c, m in AUDIOSET_MAP.items()}
+        z = sum(scores.values()) + 1e-9
+        return {c: round(scores.get(c, 0.0) / z, 4) for c in ALL_CLASSES}, "panns-cnn14"
+    return classify_bands(band_energies_db(x, sr)), "bands"

@@ -6,6 +6,9 @@ Features (``kind``):
 * ``panns_embedding``: the 2048-d CNN14 embedding (needs ``.[audio]``). The standard probe setup.
 * ``panns_labels``: CNN14's 527 AudioSet scores. A probe on these *is* class-map tuning: it learns
   how AudioSet labels map to our classes from your recordings instead of the hand-written AUDIOSET_MAP.
+* ``yamnet``: YAMNet's 1024-d embedding averaged over the clip, at a fixed loudness (no extra needed).
+  What the shipped classifier uses, and the better choice for training on your own recordings.
+* ``bands``: the shape of the 8 octave-band levels, the only thing some nodes send.
 * ``spectral``: 16 cheap descriptors (8 octave-band shape values, centroid, spread, flatness, roll-off,
   zero-crossing rate, level modulation, two band slopes). Always available; what an ESP32 could send.
 
@@ -26,10 +29,11 @@ from typing import Any
 
 import numpy as np
 
-from ..models import ALL_CLASSES
+from ..models import ALL_CLASSES, NOISE_CLASSES
 from .audio_classifier import BAND_EDGES_HZ, band_energies_db
 
 DEFAULT_PATH = Path("data/models/audio_probe.json")
+OTHER = "other"
 
 
 def spectral_features(x: np.ndarray, sr: int) -> np.ndarray:
@@ -58,6 +62,12 @@ def spectral_features(x: np.ndarray, sr: int) -> np.ndarray:
 def features(x: np.ndarray, sr: int, kind: str = "spectral") -> np.ndarray:
     if kind == "spectral":
         return spectral_features(x, sr)
+    if kind == "bands":
+        b = np.array(band_energies_db(np.asarray(x, dtype=np.float64), sr))
+        return b - b.mean()
+    if kind == "yamnet":
+        from .yamnet import embedding
+        return embedding(x, sr)
     from .audio_classifier import _panns
     model, _ = _panns()
     if sr != 32000:
@@ -94,11 +104,15 @@ class LinearProbe:
         return [self.classes[i] for i in self.predict_proba(X).argmax(axis=1)]
 
     def classify(self, x: np.ndarray, sr: int) -> dict[str, float]:
-        p = self.predict_proba(features(x, sr, self.kind))[0]
-        out = {c: 0.0 for c in ALL_CLASSES}
-        for c, v in zip(self.classes, p):
-            out[c] = round(float(v), 4)
-        return out
+        return self.probs(features(x, sr, self.kind))
+
+    def probs(self, X: np.ndarray) -> dict[str, float]:
+        """Probabilities over ALL_CLASSES for one feature vector. A probe may have an extra OTHER class
+        (rain, insects, machinery...); nothing downstream knows it, so its share is spread evenly over
+        the non-aircraft classes: it still counts as "not an aircraft" and favours none of them."""
+        raw = dict(zip(self.classes, self.predict_proba(X)[0]))
+        other = float(raw.pop(OTHER, 0.0)) / len(NOISE_CLASSES)
+        return {c: round(float(raw.get(c, 0.0)) + (other if c in NOISE_CLASSES else 0.0), 4) for c in ALL_CLASSES}
 
     def fit(self, X: np.ndarray, y: list[str], epochs: int = 400, lr: float = 0.5, l2: float = 1e-3,
             standardise: bool = True) -> LinearProbe:
