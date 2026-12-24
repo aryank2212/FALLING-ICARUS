@@ -34,9 +34,22 @@ class FeedbackLog:
         return [json.loads(line) for line in self.path.read_text().splitlines() if line.strip()]
 
 
+def last_verdicts(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The verdicts that stand: the newest one per incident, and none for an incident that was reopened.
+    A corrected mis-click must not stay in the statistics."""
+    out: dict[Any, dict[str, Any]] = {}
+    for n, e in enumerate(entries):
+        key = e.get("anchor") or n
+        if e.get("verdict") in ("confirm", "reject"):
+            out[key] = e
+        elif e.get("verdict") == "reopen":
+            out.pop(key, None)
+    return list(out.values())
+
+
 def suggest_unknown_threshold(entries: list[dict[str, Any]], current: float) -> dict[str, Any]:
-    labelled = [(e["p_unknown"], e["verdict"] == "confirm") for e in entries
-                if e.get("verdict") in ("confirm", "reject") and isinstance(e.get("p_unknown"), (int, float))]
+    labelled = [(e["p_unknown"], e["verdict"] == "confirm") for e in last_verdicts(entries)
+                if isinstance(e.get("p_unknown"), (int, float))]
     if len(labelled) < MIN_LABELS:
         return {"suggestion": None, "n_labels": len(labelled), "reason": f"need >= {MIN_LABELS} confirm/reject labels"}
     best_thr, best_acc = current, -1.0

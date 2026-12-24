@@ -127,7 +127,9 @@ personal data is redacted.
   (DNS rebinding), and API keys can only be changed from the same machine. `X-Forwarded-Host` is never trusted.
 - Bodies are cut off at a per-route limit while they arrive. Agent, OSINT and image requests have a tighter limit of 30 a minute.
 - Every response has a Content-Security-Policy (pages run only the scripts we ship, allowed by hash; no framing), `nosniff`, a referrer
-  policy and a permissions policy (microphone and position on `/node` only). Leaflet is pinned with an integrity hash.
+  policy and a permissions policy (microphone and position on `/node` only). Leaflet is shipped with the dashboard, so no script comes from another host.
+- `--read-only` answers only the paths listed in `dashboard/security.py` (`READ_ONLY_PATHS`), so a new route stays closed until
+  someone lists it. It keeps no audit log, because there are no analysts and a list of visitors is not needed.
 - Residual risk: one shared token means analysts are named, not individually authenticated; the name is self-declared. Sessions
   live in memory (a restart logs everyone out). Styles still need `unsafe-inline`. Someone who can read the signing key can forge the audit log.  Put a real identity provider in front for multi-team use.
 - Every string from data sources is HTML-escaped in the UI. Source details open via `textContent`, never `innerHTML` (XSS through OSM names or node IDs).

@@ -398,10 +398,12 @@ class LiveEngine:
         inc.status = self.status_of.get(inc.event_ids[0], "open")
         inc.analyst_notes = list(self.notes_of.get(inc.event_ids[0], []))
 
-    def analyst_changed(self) -> None:
-        """The analyst's verdicts or notes changed: update and store the incidents they touch."""
+    def analyst_changed(self, touched: Incident | None = None) -> None:
+        """The analyst's verdicts or notes changed: update and store the incidents they touch. ``touched`` may be
+        an older incident that is only in the database."""
         changed = []
-        for inc in self.out.incidents:
+        old = [touched] if touched is not None and all(i is not touched for i in self.out.incidents) else []
+        for inc in [*self.out.incidents, *old]:
             before = (inc.status, inc.analyst_notes)
             self._annotate(inc)
             if before != (inc.status, inc.analyst_notes):

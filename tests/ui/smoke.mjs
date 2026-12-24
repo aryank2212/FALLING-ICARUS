@@ -1,16 +1,12 @@
 // Dashboard smoke test in a real browser. Fails on ANY page error or console error.
-// CI:    npm i playwright leaflet@1.9.4 && npx playwright install --with-deps chromium && node tests/ui/smoke.mjs
+// CI:    npm i playwright && npx playwright install --with-deps chromium && node tests/ui/smoke.mjs
 // Local: PW_MODULE=/path/to/playwright-core/index.js CHROMIUM_PATH=/usr/bin/chromium \
-//          LEAFLET_DIR=/path/to/node_modules/leaflet/dist/ node tests/ui/smoke.mjs
+//          node tests/ui/smoke.mjs
 // (install npm packages in a scratch folder with its own package.json; npm otherwise walks up to a
 //  parent project, e.g. your home directory)
-import { existsSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-
 const BASE = process.env.SKYWATCH_URL || "http://127.0.0.1:8917";
 const pw = await import(process.env.PW_MODULE || "playwright");
 const chromium = pw.chromium || pw.default.chromium; // CommonJS builds expose it on default
-const require = createRequire(import.meta.url);
 const launch = process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH, args: ["--no-sandbox"] } : {};
 const browser = await chromium.launch(launch);
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -18,29 +14,9 @@ const errors = [];
 page.on("pageerror", e => errors.push(`pageerror: ${e.message}`));
 page.on("console", m => { if (m.type() === "error") errors.push(`console: ${m.text()}`); });
 
-// Hermetic: never hit OpenStreetMap's tile servers from CI; serve Leaflet from node_modules when available.
+// Hermetic: never hit OpenStreetMap's tile servers from CI.
 const PNG_1x1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
 await page.route("**/tile.openstreetmap.org/**", r => r.fulfill({ status: 200, contentType: "image/png", body: PNG_1x1 }));
-let leafletDir = process.env.LEAFLET_DIR ? process.env.LEAFLET_DIR.replace(/\/?$/, "/") : null;
-if (!leafletDir) {
-  try {
-    leafletDir = require.resolve("leaflet/dist/leaflet.js").replace(/leaflet\.js$/, "");
-  } catch {
-    leafletDir = null; // not installed: fall back to the CDN
-  }
-}
-if (leafletDir && existsSync(leafletDir)) {
-  await page.route("https://unpkg.com/leaflet@1.9.4/dist/**", r => {
-    // keep the path under dist/ (the CSS loads images/layers.png etc. from a subfolder)
-    const rel = new URL(r.request().url()).pathname.split("/dist/")[1] || "";
-    const file = leafletDir + rel;
-    if (!rel || rel.includes("..") || !existsSync(file)) return r.continue();
-    const type = rel.endsWith(".css") ? "text/css" : rel.endsWith(".js") ? "application/javascript" : "image/png";
-    // the page loads Leaflet with an integrity hash, which needs CORS
-    return r.fulfill({ status: 200, contentType: type, headers: { "access-control-allow-origin": "*" }, body: readFileSync(file) });
-  });
-}
-
 function check(cond, msg) {
   if (!cond) throw new Error("SMOKE FAIL: " + msg);
   console.log("ok -", msg);
@@ -70,7 +46,7 @@ await page.waitForFunction(() => {
   return p && b && !b.disabled && b.textContent.includes("Re-run");
 }, null, { timeout: 15000 });
 check((await page.textContent('#dlgBody p[title^="Ed25519"]')).includes("evidence chain intact"), "report is signed and chain intact");
-await page.click("dialog .hd button");
+await page.click("#dlgClose");
 
 await page.click("nav button[data-pane=verify]");
 await page.click("[data-vm=link]");

@@ -28,5 +28,5 @@
     };
     let last = null;
     SKY.onState(S => { const k = S.t_range.join(); if (k !== last) { last = k; render(); } });
-  });
+  }, { group: "monitor" });
 })();

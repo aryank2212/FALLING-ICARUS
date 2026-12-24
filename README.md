@@ -22,6 +22,11 @@ The demo generates a synthetic hour over three nodes (≈45 ADS-B aircraft, hidd
 a transponder-off helicopter, birds, wind, road noise, a spoofed track), runs fusion,
 investigates the top incidents with the offline agent, and serves the dashboard.
 
+To show it to people without hardware, run `skywatch demo --read-only`. It plays the session on a loop with every
+incident already investigated, and refuses every change, upload and lookup. Add `--session DIR` to replay your own
+recording. On a network address a synthetic demo needs no login; a real recording keeps the login, because it shows
+where the nodes are (`--no-auth` opens it). To use a public name, set `SKYWATCH_ALLOWED_HOSTS`.
+
 ![dashboard](docs/media/dashboard.png)
 
 Demo walkthrough (40 s): [`docs/media/demo.mp4`](docs/media/demo.mp4)
@@ -257,7 +262,7 @@ skywatch/
                 gnss.py · tdoa.py · crossmodal.py · feedback.py
   agent/        brain.py · investigator.py · photo.py · memory.py · report.py · sanitize.py · tools/
   imaging/      core.py · clean.py (select, enhance, privacy) · sun.py
-  dashboard/    app.py · static/index.html · static/node.html
+  dashboard/    app.py · state.py · routes/ (API) · static/ (index.html, node.html, ext/ for UI extensions)
   sim/          synthetic.py · audio.py (renders a scenario to per-station WAVs)
   eval/         metrics.py · benchmark.py · gate.py (CI regression gate) · baseline.json · audio_e2e.py
 docs/           architecture.md · threat_model.md · limitations.md · evaluation.md · audio-evaluation.md

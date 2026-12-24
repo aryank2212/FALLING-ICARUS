@@ -108,6 +108,17 @@ Cost per event on synthetic data (`skywatch live-bench`, 24 h, 3,343 events, med
 | `ADSB_FALLBACK` | the other keyless provider | `none` to never ask a second service |
 | `SKYWATCH_RETENTION_DAYS` | unset (keep all) | delete older ADS-B positions, except around incidents |
 
+## Is a node still working?
+
+Nodes send only sounds, so a dead microphone and a quiet sky look the same. `skywatch/node_health.py` uses ADS-B to tell
+them apart: every aircraft that passes close enough to be clearly audible is a test. A node that has missed at least three
+in a row, where chance is an unlikely explanation given how often it heard such passes before, is shown as "not
+responding". With few aircraft around it is only "quiet".
+
+On 30 synthetic one-hour sessions no working node was called dead in 900 checks. When a node was stopped at half time, it
+was found in 89 of 90 cases, after 15 minutes in the median and 30 at most (checked every 5 minutes, 45 aircraft an hour).
+A quieter sky takes longer.
+
 ## Why sound-delay correction matters
 A jet at 10 km slant range is heard about 29 s late, and in that time it has flown about 7 km.
 Matching on arrival time alone points at the wrong place and the wrong time. On the held-out
@@ -159,8 +170,9 @@ New features plug in without editing shared files, so parallel work does not col
 |---|---|---|
 | CLI | `skywatch/commands/<name>.py` | `register(sub)` adds argparse subcommands; duplicate names fail loudly |
 | API | `skywatch/dashboard/routes/<name>.py` | `register(app, ctx)`; `ctx` has `state`, `brain_kind`, `data_dir`, `incident()`, `is_image()` |
-| UI | `skywatch/dashboard/static/ext/<name>.js` | loaded in name order; use `window.SKY` (`addTab`, `onState`, `onDraw`, `addReportAction`, `api`, `post`, `esc`, `showDialog`) |
+| UI | `skywatch/dashboard/static/ext/<name>.js` | loaded in name order; use `window.SKY` (`addTab`, `onState`, `onDraw`, `addReportAction`, `addIncidentSection`, `openIncident`, `api`, `post`, `esc`, `showDialog`) |
 
 CI runs `tests/ui/smoke.mjs` in a real browser with a fixture extension. It fails on any page or console
-error, and is hermetic: map tiles are stubbed and Leaflet is served from npm.
+error, and is hermetic: map tiles are stubbed. `tests/ui/operator.mjs` walks through an
+operator's tasks and the read-only demo with every other host blocked.
 

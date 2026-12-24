@@ -18,6 +18,7 @@ Always on, with or without auth:
   the public name in ``$SKYWATCH_ALLOWED_HOSTS``; ``X-Forwarded-Host`` is never trusted.
 * Without login, only local names and IP addresses are answered, so a site that re-points its own
   DNS name at 127.0.0.1 (DNS rebinding) gets nothing. ``$SKYWATCH_ALLOWED_HOSTS`` adds names.
+* ``--read-only`` (the public demo) answers only the paths in ``READ_ONLY_PATHS`` and changes nothing.
 * Rate limiting per client address (token bucket; IPv6 per /64), stricter for login attempts and for
   requests that run the agent, OSINT lookups or image analysis.
 * Request size limits, enforced while the body arrives, so nobody can fill the memory.
@@ -49,6 +50,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+# What a read-only demo answers (`--read-only`). Everything else is refused, so a new route stays closed until it is
+# listed here. The audit log, settings, uploads and case files are left out on purpose.
+READ_ONLY_PATHS = {"/", "/login", "/healthz", "/api/time", "/api/version", "/api/state", "/api/ui/extensions", "/api/auth/session",
+                   "/api/feedback/suggest", "/api/nodes/health", "/api/export.geojson", "/api/export.kml",
+                   "/api/gnss/timeseries", "/api/gnss/timeseries.csv"}
+READ_ONLY_PREFIXES = ("/static/", "/api/reports/")
+READ_ONLY_POSTS = {"/api/fusion/rerun", "/api/auth/login", "/api/auth/logout"}   # a rerun is only a preview there
 GENESIS = "0" * 64
 SESSION_TTL_S = 12 * 3600
 PUBLIC_PATHS = {"/login", "/api/auth/login", "/api/auth/session", "/api/time", "/node", "/api/node/event"}
@@ -56,7 +64,7 @@ UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 AUDITED_READS = ("/api/reports/", "/api/export", "/api/audit", "/api/photo/artifact/", "/api/osint/artifact/", "/api/osint/case/",
                  "/api/gnss/timeseries")
 # requests that cost real CPU, outside API quota or LLM money
-EXPENSIVE = ("/api/investigate/", "/api/osint/", "/api/photo/", "/api/alerts/test")
+EXPENSIVE = ("/api/investigate/", "/api/osint/", "/api/photo/", "/api/verify/", "/api/alerts/test")
 MAX_SESSIONS = 1000
 STATIC = Path(__file__).parent / "static"
 
@@ -251,6 +259,7 @@ class Security:
     signing_key: Any = None   # Ed25519, signs the head of the audit log
     allowed_hosts: frozenset[str] = field(default_factory=lambda: frozenset(
         h.strip().lower() for h in os.environ.get("SKYWATCH_ALLOWED_HOSTS", "").split(",") if h.strip()))
+    read_only: bool = False
     audit: AuditLog = field(init=False)
 
     def __post_init__(self) -> None:
@@ -325,7 +334,6 @@ def _remote(client: str) -> bool:
     return not (getattr(ip, "ipv4_mapped", None) or ip).is_loopback
 
 
-_LEAFLET = "https://unpkg.com/leaflet@1.9.4/dist/"
 _BASE_CSP = {"default-src": "'none'", "base-uri": "'none'", "form-action": "'self'", "frame-ancestors": "'none'"}
 _PAGES = {"/": "index.html", "/node": "node.html", "/login": "login.html"}
 
@@ -362,9 +370,7 @@ def _csp(path: str) -> str:
         d |= {"script-src": f"'self' {hashes}", "connect-src": "'self'", "img-src": "'self' data: blob:",
               "style-src": "'self' 'unsafe-inline'"}   # the pages use style attributes throughout
         if path == "/":
-            d["script-src"] += f" {_LEAFLET}leaflet.js"
-            d["style-src"] += f" {_LEAFLET}"
-            d["img-src"] += f" {_LEAFLET} https://tile.openstreetmap.org"
+            d["img-src"] += " https://tile.openstreetmap.org"
     elif path == "/api/docs":   # Swagger UI: FastAPI's own page, loaded from its CDN
         cdn = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/"
         d |= {"script-src": f"'unsafe-inline' {cdn}", "style-src": f"'unsafe-inline' {cdn}", "connect-src": "'self'",
@@ -464,6 +470,9 @@ def install(app: Any, sec: Security) -> None:
         node_call = path in ("/api/node/event", "/api/time") and "origin" not in headers
         if not sec.auth and not node_call and not _local_host(headers.get("host", ""), sec.allowed_hosts):
             return refuse(421, "unknown host name; add it to SKYWATCH_ALLOWED_HOSTS or turn on login", log=method in UNSAFE)
+        if sec.read_only and not (path in READ_ONLY_POSTS if method in UNSAFE else
+                                  path in READ_ONLY_PATHS or path.startswith(READ_ONLY_PREFIXES)):
+            return refuse(403, "this is a read-only demo", log=False)
         if method in UNSAFE and not _same_origin(headers, sec.allowed_hosts):
             return refuse(403, "cross-origin request refused")
         if not sec.auth and method in UNSAFE and path.startswith("/api/settings/") and _remote(client):
@@ -482,7 +491,9 @@ def install(app: Any, sec: Security) -> None:
             status = resp.status_code
             return resp
         finally:
-            if (method in UNSAFE and path != "/api/node/event") or (method in ("GET", "HEAD") and path.startswith(AUDITED_READS)):
+            if sec.read_only:
+                pass   # nothing can change, and a public page has no analysts: do not keep a list of its visitors
+            elif (method in UNSAFE and path != "/api/node/event") or (method in ("GET", "HEAD") and path.startswith(AUDITED_READS)):
                 actor = sess.analyst if sess else ("local" if not sec.auth else "anonymous")
                 detail = getattr(request.state, "audit_detail", None)
                 sec.audit.append(actor=actor, ip=client, method=method, path=path, status=status,

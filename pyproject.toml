@@ -34,7 +34,7 @@ build-backend = "setuptools.build_meta"
 include = ["skywatch*"]
 
 [tool.setuptools.package-data]
-"skywatch.dashboard" = ["static/*", "static/ext/*"]
+"skywatch.dashboard" = ["static/*", "static/ext/*", "static/vendor/*/*", "static/vendor/*/images/*"]
 "skywatch" = ["data/models/*.onnx"]
 "skywatch.agent" = ["redteam/*.jsonl"]
 "skywatch.eval" = ["*.json"]
