@@ -7,6 +7,7 @@ contacts anyone, or acts on the world.
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -25,6 +26,20 @@ ALLOWED_HOSTS = {
     "api.adsb.lol", "api.airplanes.live", "opensky-network.org",
 }
 
+# Parallel tool calls must not hammer free public APIs: at most this many requests in flight per
+# host, across every case in the process (Overpass, for one, gives each IP 2 slots).
+HOST_CONCURRENCY = 2
+_host_slots: dict[str, threading.BoundedSemaphore] = {}
+_host_slots_lock = threading.Lock()
+
+
+def host_slot(host: str) -> threading.BoundedSemaphore:
+    with _host_slots_lock:
+        slot = _host_slots.get(host)
+        if slot is None:
+            slot = _host_slots[host] = threading.BoundedSemaphore(HOST_CONCURRENCY)
+        return slot
+
 
 class World(Protocol):
     stations: list[Station]
@@ -39,15 +54,19 @@ class ToolContext:
     fusion: Any                      # pipeline.FusionOutput
     offline: bool = True
     http: httpx.Client | None = None
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def get_json(self, url: str, params: dict[str, Any] | None = None, data: str | None = None) -> Any:
         host = urlparse(url).hostname or ""
         if host not in ALLOWED_HOSTS:
             raise PermissionError(f"host {host!r} is not on the allowlist")
-        if self.http is None:
-            self.http = httpx.Client(timeout=12.0, headers={"User-Agent": "skywatch/0.1 (passive airspace research)"},
-                                     follow_redirects=False)
-        r = self.http.post(url, data={"data": data}) if data is not None else self.http.get(url, params=params)
+        with self._lock:  # parallel tool calls share one client; create it once
+            if self.http is None:
+                self.http = httpx.Client(timeout=12.0, headers={"User-Agent": "skywatch/0.1 (passive airspace research)"},
+                                         follow_redirects=False)
+            http = self.http
+        with host_slot(host):
+            r = http.post(url, data={"data": data}) if data is not None else http.get(url, params=params)
         r.raise_for_status()
         if len(r.content) > 2_000_000:
             raise ValueError("response too large")
@@ -69,6 +88,9 @@ class Tool:
     parameters: dict[str, Any]
     fn: Callable[..., ToolResult]
     grade: str = "C"
+    # True only for tools that read without changing case state, so calls requested together may
+    # run at the same time (agent/budget.py). Anything else runs alone, in request order.
+    parallel_safe: bool = False
 
     def spec(self) -> dict[str, Any]:
         return {"name": self.name, "description": self.description, "parameters": self.parameters}

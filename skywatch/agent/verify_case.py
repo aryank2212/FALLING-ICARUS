@@ -27,6 +27,7 @@ from ..osint.links import analyze as analyze_link
 from ..osint.links import registered_domain
 from ..osint.post import verify_post
 from .brain import Brain, BrainTurn, ToolCall, make_brain
+from .budget import Budget
 from .investigator import MAX_STEPS, run_loop
 from .memory import ClaimGraph
 from .report import SUBMIT_REPORT_SPEC, Report
@@ -123,13 +124,16 @@ def post_verification(ctx: ToolContext, url: str, claimed_time: str = "") -> Too
 def verify_tools() -> Registry:
     reg = Registry()
     url = {"type": "string"}
+    # link_analysis and post_verification widen the case scope with the redirect chain they reach, so they run
+    # alone (later calls see the wider scope). The two lookups only read it and may run in parallel.
     for t in [
         Tool("link_analysis", "Where a URL really goes (safe redirect expansion, no JavaScript) and phishing indicators.",
              obj({"url": url, "fetch": {"type": "boolean"}}, ["url"]), link_analysis, "C"),
         Tool("domain_lookup", "Domain registration (personal data redacted), DNS, hosting and certificate transparency.",
-             obj({"domain": {"type": "string"}, "certificates": {"type": "boolean"}}, ["domain"]), domain_lookup, "B"),
+             obj({"domain": {"type": "string"}, "certificates": {"type": "boolean"}}, ["domain"]), domain_lookup, "B",
+             parallel_safe=True),
         Tool("archive_lookup", "Wayback Machine: closest snapshot (when = YYYYMMDD, optional) and content-version timeline.",
-             obj({"url": url, "when": {"type": "string"}}, ["url"]), archive_lookup, "B"),
+             obj({"url": url, "when": {"type": "string"}}, ["url"]), archive_lookup, "B", parallel_safe=True),
         Tool("post_verification", "Page metadata, published time, media provenance/forensics and consistency findings.",
              obj({"url": url, "claimed_time": {"type": "string"}}, ["url"]), post_verification, "C"),
     ]:
@@ -174,8 +178,8 @@ class ScriptedVerifyBrain(Brain):
                 ToolCall("d", "domain_lookup", {"domain": registered_domain(domain), "certificates": True}),
                 ToolCall("a", "archive_lookup", {"url": url}),
                 ToolCall("p", "post_verification", {"url": url})]
-        if len(done) < len(plan):
-            return BrainTurn(None, [plan[len(done)]])
+        if len(done) < len(plan):  # request the rest together; the loop parallelises what is safe
+            return BrainTurn(None, plan[len(done):])
         return BrainTurn("report", [ToolCall("r", "submit_report", self._compose(env["source_id"], case, done))])
 
     @staticmethod
@@ -246,7 +250,7 @@ class ScriptedVerifyBrain(Brain):
 
 def investigate_url(url: str, claim: str | None = None, claimed_time: str | None = None, brain: Brain | None = None,
                     fetcher: SafeFetcher | None = None, out_dir: str | Path | None = None,
-                    max_steps: int = MAX_STEPS) -> Report:
+                    max_steps: int = MAX_STEPS, budget: Budget | None = None) -> Report:
     t0 = time.time()
     u = url.strip()
     if urlsplit(u).scheme not in ("http", "https"):
@@ -271,4 +275,4 @@ def investigate_url(url: str, claim: str | None = None, claimed_time: str | None
     ctx = ToolContext(world=case, fusion=None, offline=False)
     case_id = "VERIFY-" + hashlib.sha256(case.url.encode()).hexdigest()[:8]  # stable across runs and processes
     return run_loop(case_id, VERIFY_SYSTEM_PROMPT, history, verify_tools(), ctx, graph,
-                    brain, SUBMIT_REPORT_SPEC, validate_verify, fallback, max_steps=max_steps, t_start=t0)
+                    brain, SUBMIT_REPORT_SPEC, validate_verify, fallback, max_steps=max_steps, t_start=t0, budget=budget)

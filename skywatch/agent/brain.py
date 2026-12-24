@@ -27,6 +27,8 @@ from typing import Any
 
 import httpx
 
+from .budget import BUDGET_EXHAUSTED
+
 
 @dataclass
 class ToolCall:
@@ -511,6 +513,9 @@ class ScriptedBrain(Brain):
         done = {m["call_id"] for m in history if m["role"] == "tool"}
         pending = [c for c in self._plan if c.id not in done]
         res = self._results(history)
+        if BUDGET_EXHAUSTED in system:  # the loop will run no more tools: report what we have
+            return BrainTurn("Budget exhausted; submitting with the evidence collected.",
+                             [ToolCall("r", "submit_report", self._compose(inc, res))])
         # after ADS-B history: check plausibility of the nearest aircraft (could a spoofed track hide the source?)
         if not pending and "gnss_plausibility" not in res:
             ac = (res.get("adsb_history") or [{}])[0].get("data", {}).get("aircraft", [])
@@ -518,11 +523,13 @@ class ScriptedBrain(Brain):
                 c = ToolCall("g", "gnss_plausibility", {"icao24": ac[0]["icao24"]})
                 self._plan.append(c)
                 return BrainTurn("Checking whether the nearest ADS-B track is physically plausible.", [c])
-        if pending:
-            return BrainTurn(None, [pending[0]])
+        if pending:  # the plan's lookups are independent: request them together so the loop runs them in parallel
+            return BrainTurn(None, pending)
         return BrainTurn("Submitting report.", [ToolCall("r", "submit_report", self._compose(inc, res))])
 
     def _compose(self, inc: dict[str, Any], res: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+        # only results that arrived (a call can fail, time out, or be refused once the budget is spent)
+        res = {k: [r for r in v if "data" in r and "source_id" in r] for k, v in res.items()}
         i = inc["incident"]
         src_fusion = inc["source_id"]
         ev = [r for r in res.get("event_details", [])]

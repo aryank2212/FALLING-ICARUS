@@ -65,6 +65,8 @@ flowchart LR
    calls read-only tools, every result is logged as a graded source and wrapped as
    untrusted data, and it submits a report. The loop rejects reports without alternatives
    or with fewer than 3 evidence tools, and strips uncited claims.
+   Lookups requested in the same turn run in parallel when the tools are read-only, and
+   a per-case budget (turns, tool calls, wall-clock time) bounds every investigation.
 9. **Review.** The analyst sees the report with clickable sources and confirms, rejects
    or annotates. Feedback produces threshold *suggestions* only.
 

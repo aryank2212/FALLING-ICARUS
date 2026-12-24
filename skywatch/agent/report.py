@@ -16,6 +16,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from .budget import describe_usage
 from .memory import GRADES, ClaimGraph
 
 cite = {"type": "array", "items": {"type": "string"}}
@@ -73,6 +74,7 @@ class Report:
     evidence_chain_head: str = ""                 # hash of the last source; see agent/integrity.py
     signed_at: str | None = None
     signature: dict[str, Any] | None = None       # Ed25519 over the whole report (set by sign_report)
+    budget: dict[str, Any] | None = None          # limits and what the case used (agent/budget.py)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -87,6 +89,8 @@ class Report:
              f"**Leading classification:** {self.classification} (confidence {self.confidence:.2f})", ""]
         if self.warnings:
             L += ["**Warnings:** " + "; ".join(self.warnings), ""]
+        if self.budget:
+            L += ["**Budget:** " + describe_usage(self.budget), ""]
         if self.scene:
             L += [f"**Scene type:** {self.scene}", ""]
         if self.settings:

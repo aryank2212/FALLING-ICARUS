@@ -44,3 +44,21 @@ def test_registry_tools_are_cached_and_investigation_still_works():
     out = run_fusion(sc.stations, sc.tracks, sc.events)
     rep = investigate_incident(out.incidents[0], out, sc, brain=ScriptedBrain(), offline=True)
     assert rep.claims and rep.sources
+
+
+def test_equal_calls_in_one_parallel_turn_make_one_request():
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    calls = []
+
+    def fn(ctx, x):
+        calls.append(x)
+        time.sleep(0.1)
+        return ToolResult({"x": x}, "C", "test")
+    t = cached(Tool("probe", "d", {"type": "object", "properties": {}}, fn, parallel_safe=True))
+    assert t.parallel_safe                 # the cache wrapper must not turn a parallel tool into a serial one
+    ctx = ToolContext(world=None, fusion=None)
+    with ThreadPoolExecutor(8) as pool:
+        got = list(pool.map(lambda x: t.fn(ctx, x=x), [1, 1, 1, 2, 2, 1]))
+    assert sorted(calls) == [1, 2] and [r.data["x"] for r in got] == [1, 1, 1, 2, 2, 1]
+    assert ctx.__dict__["_tool_cache_hits"] == 4

@@ -108,16 +108,17 @@ def sentinel_imagery(ctx: ToolContext, lat: float, lon: float, date: str) -> Too
 
 
 def tools() -> list[Tool]:
+    # Read-only lookups: safe to run in parallel (requests per host are capped in ToolContext.get_json).
     lat = {"type": "number", "minimum": -90, "maximum": 90}
     lon = {"type": "number", "minimum": -180, "maximum": 180}
     return [
         Tool("aircraft_registry", "Look up an airframe by ICAO24 hex: registration, type, operator.",
-             obj({"icao24": {"type": "string"}}, ["icao24"]), aircraft_registry, "B"),
+             obj({"icao24": {"type": "string"}}, ["icao24"]), aircraft_registry, "B", parallel_safe=True),
         Tool("weather", "Weather at a point and unix time: wind (m/s, from-direction), temperature, gusts, cloud.",
-             obj({"lat": lat, "lon": lon, "t": {"type": "number"}}, ["lat", "lon", "t"]), weather, "B"),
+             obj({"lat": lat, "lon": lon, "t": {"type": "number"}}, ["lat", "lon", "t"]), weather, "B", parallel_safe=True),
         Tool("osm_nearby", "Aviation and road infrastructure near a point (aerodromes, helipads, model-aircraft fields, major roads).",
              obj({"lat": lat, "lon": lon, "radius_m": {"type": "number", "minimum": 100, "maximum": 20000}}, ["lat", "lon"]),
-             osm_nearby, "C"),
+             osm_nearby, "C", parallel_safe=True),
         Tool("sentinel_imagery", "Link to Sentinel-2 imagery for a date (context only; cannot see aircraft).",
-             obj({"lat": lat, "lon": lon, "date": {"type": "string"}}, ["lat", "lon", "date"]), sentinel_imagery, "E"),
+             obj({"lat": lat, "lon": lon, "date": {"type": "string"}}, ["lat", "lon", "date"]), sentinel_imagery, "E", parallel_safe=True),
     ]
