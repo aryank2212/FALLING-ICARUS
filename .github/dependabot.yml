@@ -1,6 +1,6 @@
 version: 2
 updates:
-  - package-ecosystem: pip        # switch to "uv" once uv.lock is on main
+  - package-ecosystem: uv         # updates pyproject.toml and uv.lock together
     directory: /
     schedule: {interval: weekly}
     groups:
