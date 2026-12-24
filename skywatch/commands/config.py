@@ -18,7 +18,7 @@ def run(a: argparse.Namespace) -> int:
         for k, v in cfg.fusion.items():
             print(f"{'fusion.' + k:<30} {v!s:<28} {cfg.path}")
         print()
-        for s in config.SECRETS:
+        for s in config.ENV_ONLY:   # names only, never values
             if os.environ.get(s):
                 print(f"{s:<30} {'(set)':<28} {src.get(s, '')}".rstrip())
     wrong = config.problems()

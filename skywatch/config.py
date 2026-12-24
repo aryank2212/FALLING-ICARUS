@@ -83,11 +83,12 @@ KEYS: dict[str, Key] = {
     "log.level": Key("SKYWATCH_LOG_LEVEL", str, choices=("debug", "info", "warning", "error")),
     "log.format": Key("SKYWATCH_LOG_FORMAT", str, choices=("text", "json")),
 }
-SECRETS = ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENSKY_CLIENT_ID", "OPENSKY_CLIENT_SECRET", "WORLDNEWSAPI_KEY",
+# settings the TOML file refuses, because their values are secret
+ENV_ONLY = ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENSKY_CLIENT_ID", "OPENSKY_CLIENT_SECRET", "WORLDNEWSAPI_KEY",
            "SKYWATCH_DASHBOARD_TOKEN", "SKYWATCH_METRICS_TOKEN", "SKYWATCH_NODE_KEYS", "SKYWATCH_ALERT_NTFY",
            "SKYWATCH_ALERT_NTFY_TOKEN", "SKYWATCH_ALERT_SLACK", "SKYWATCH_ALERT_DISCORD", "SKYWATCH_ALERT_WEBHOOK",
            "SKYWATCH_ALERT_WEBHOOK_SECRET")
-_SECRET_WORDS = ("key", "token", "secret", "password", "ntfy", "slack", "discord", "webhook")
+_ENV_ONLY_WORDS = ("key", "token", "secret", "password", "ntfy", "slack", "discord", "webhook")
 
 
 def to_env(name: str, k: Key, v: Any) -> str:
@@ -186,7 +187,7 @@ def read_toml(path: Path) -> tuple[dict[str, str], dict[str, Any]]:
             for k, v in body.items():
                 name = f"{section}.{k}"
                 if name not in KEYS:
-                    if any(w in k.lower() for w in _SECRET_WORDS):
+                    if any(w in k.lower() for w in _ENV_ONLY_WORDS):
                         raise ConfigError(f"{name}: keys, tokens and webhook URLs do not belong in this file; set them in the environment or .env")
                     raise ConfigError(f"unknown setting {name}" + _hint(name, KEYS))
                 out[KEYS[name].env] = to_env(name, KEYS[name], v)
@@ -198,7 +199,7 @@ def read_toml(path: Path) -> tuple[dict[str, str], dict[str, Any]]:
 def load(env: MutableMapping[str, str] | None = None, cwd: Path = Path()) -> Config:
     """Fill ``env`` (``os.environ``) from every source below the ones that already set a value."""
     e = os.environ if env is None else env
-    cfg = Config(source={k: "environment" for k in (*(k.env for k in KEYS.values()), *SECRETS) if e.get(k)})
+    cfg = Config(source={k: "environment" for k in (*(k.env for k in KEYS.values()), *ENV_ONLY) if e.get(k)})
 
     def fill(values: dict[str, str], source: str) -> None:
         for k, v in values.items():
@@ -214,7 +215,7 @@ def load(env: MutableMapping[str, str] | None = None, cwd: Path = Path()) -> Con
                     e[k], cfg.source[k] = v, "dashboard settings"
         if dotenv.is_file():
             fill(_parse_env_file(dotenv), ".env")
-        for k in SECRETS:
+        for k in ENV_ONLY:
             f = e.get(f"{k}_FILE")
             if f and not e.get(k):
                 fill({k: Path(f).read_text().strip()}, f)

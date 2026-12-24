@@ -276,6 +276,8 @@ def test_torn_logs_do_not_stop_the_start(tmp_path):
     f = FeedbackLog(tmp_path / "feedback.jsonl")
     f.add({"verdict": "reject", "anchor": "e2"})
     assert [e["anchor"] for e in f.entries()] == ["e2"]
+    FeedbackLog(tmp_path / "new.jsonl").add({"verdict": "reject"})
+    assert (tmp_path / "new.jsonl").stat().st_mode & 0o777 == 0o600
 
 
 # ---------------------------------------------------------------- backups
