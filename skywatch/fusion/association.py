@@ -16,15 +16,21 @@ belief propagation"), which always converges for this graph. Unlike a one-to-one
 (`assignment.py`) this keeps probabilities: an event that loses its pass to a better one is
 re-weighed between the remaining causes instead of falling to "unknown".
 
+An event is weighed together with the events up to ``CONTEXT_S`` before and after it at its node. That is
+enough (a longer window changes at most 1 decision in 200 and does not make them more accurate), and it
+means live mode can reach exactly the batch answer once that much time has passed.
+
 A pass that nobody heard is not held against its track: in real recordings most quiet passes are
 masked by louder traffic, so silence says little.
 """
 
 from __future__ import annotations
 
+import bisect
 import dataclasses
 import math
 from collections import defaultdict
+from collections.abc import Iterable
 
 import numpy as np
 
@@ -34,6 +40,7 @@ from .matcher import Candidate, FusionParams, MatchResult, finish
 
 Scored = dict[str, tuple[AcousticEvent, list[Candidate]]]
 
+CONTEXT_S = 60.0      # events further apart than this do not compete
 PASS_TOL_S = 8.0      # predicted peaks of one aircraft this close belong to the same pass
 MIN_ODDS = 1e-4       # track vs. no-track odds below this cannot influence a decision
 AMBIGUOUS_RATIO = 0.5  # note the runner-up when it is at least this likely relative to the best
@@ -107,7 +114,8 @@ def _components(edges: dict[tuple[int, int], float]) -> list[tuple[list[int], li
     return list(groups.values())
 
 
-def _associate_node(items: list[tuple[AcousticEvent, list[Candidate]]], p: FusionParams) -> list[MatchResult]:
+def _associate_node(items: list[tuple[AcousticEvent, list[Candidate]]], p: FusionParams, target: int) -> MatchResult:
+    """Decide ``items[target]`` given all of ``items`` (one node, in time order)."""
     temp = p.temperature if p.temperature > 0 else 1.0
     pass_of = _passes(items)
     rates = [unmatched_log_rates(ev, p) for ev, _ in items]
@@ -138,47 +146,52 @@ def _associate_node(items: list[tuple[AcousticEvent, list[Candidate]]], p: Fusio
     sums: dict[int, float] = defaultdict(float)
     for (_, j), v in eff.items():
         sums[j] += v
-    out = []
-    for j, (ev, cands) in enumerate(items):
-        z = 1.0 + sums[j]
-        p_air, p_noise = p_none[j][0] / z, p_none[j][1] / z
-        aircraft = max(1.0 - p_noise, 1e-12)        # posteriors shown per candidate are given "an aircraft"
-        p_unknown = min(p_air / aircraft, 1.0)
-        ranked = sorted((dataclasses.replace(c, posterior=round(eff.get((pass_of[j, k], j), 0.0) / z / aircraft, 4))
-                         for k, c in enumerate(cands)), key=lambda c: (-c.posterior, -c.log_likelihood))
-        best = ranked[0] if ranked else None
-        notes: list[str] = []
-        if p_noise >= p.noise_posterior:
-            status, conf = "noise", p_noise
-            notes.append(f"a non-aircraft sound explains this with probability {p_noise:.2f}")
-        elif best is None or best.posterior <= 0.0 or p_unknown >= p.unknown_threshold:
-            status, conf = "unknown", p_unknown
-        elif p_noise >= p.match_noise_limit:
-            status, conf = "noise", p_noise
-            notes.append(f"the timing fits {best.callsign or best.icao24}, but the sound may not be an aircraft "
-                         f"(p(noise) {p_noise:.2f})")
-        else:
-            status, conf = "matched", best.posterior
-            if len(ranked) > 1 and ranked[1].posterior >= AMBIGUOUS_RATIO * best.posterior:
-                r = ranked[1]
-                notes.append(f"ambiguous: {r.callsign or r.icao24} fits almost as well "
-                             f"({r.posterior:.2f} vs. {best.posterior:.2f})")
-        if best is not None and status != "matched":
-            solo = max(cands, key=lambda c: c.log_likelihood)
-            if solo.log_likelihood > max(rates[j]) and status == "unknown":
-                notes.append(f"{solo.callsign or solo.icao24} is close, but its pass fits another event at this node better")
-        out.append(finish(ev, ranked, p, status, conf, p_unknown, rates[j][0] - math.log(max(p.null_prior, 1e-12)),
-                          notes, p_noise))
-    return out
+    j = target
+    ev, cands = items[j]
+    z = 1.0 + sums[j]
+    p_air, p_noise = p_none[j][0] / z, p_none[j][1] / z
+    aircraft = max(1.0 - p_noise, 1e-12)        # posteriors shown per candidate are given "an aircraft"
+    p_unknown = min(p_air / aircraft, 1.0)
+    ranked = sorted((dataclasses.replace(c, posterior=round(eff.get((pass_of[j, k], j), 0.0) / z / aircraft, 4))
+                     for k, c in enumerate(cands)), key=lambda c: (-c.posterior, -c.log_likelihood))
+    best = ranked[0] if ranked else None
+    notes: list[str] = []
+    if p_noise >= p.noise_posterior:
+        status, conf = "noise", p_noise
+        notes.append(f"a non-aircraft sound explains this with probability {p_noise:.2f}")
+    elif best is None or best.posterior <= 0.0 or p_unknown >= p.unknown_threshold:
+        status, conf = "unknown", p_unknown
+    elif p_noise >= p.match_noise_limit:
+        status, conf = "noise", p_noise
+        notes.append(f"the timing fits {best.callsign or best.icao24}, but the sound may not be an aircraft "
+                     f"(p(noise) {p_noise:.2f})")
+    else:
+        status, conf = "matched", best.posterior
+        if len(ranked) > 1 and ranked[1].posterior >= AMBIGUOUS_RATIO * best.posterior:
+            r = ranked[1]
+            notes.append(f"ambiguous: {r.callsign or r.icao24} fits almost as well "
+                         f"({r.posterior:.2f} vs. {best.posterior:.2f})")
+    if best is not None and status != "matched":
+        solo = max(cands, key=lambda c: c.log_likelihood)
+        if solo.log_likelihood > max(rates[j]) and status == "unknown":
+            notes.append(f"{solo.callsign or solo.icao24} is close, but its pass fits another event at this node better")
+    return finish(ev, ranked, p, status, conf, p_unknown, rates[j][0] - math.log(max(p.null_prior, 1e-12)),
+                      notes, p_noise)
 
 
-def associate(scored: Scored, p: FusionParams) -> list[MatchResult]:
-    """Match results for all scored events, in the order of ``scored``."""
-    per_node: dict[str, list[str]] = defaultdict(list)
+def associate(scored: Scored, p: FusionParams, only: Iterable[str] | None = None) -> list[MatchResult]:
+    """Match results for the events in ``only`` (default: all of ``scored``), in that order."""
+    per_node: dict[str, list[tuple[float, str]]] = defaultdict(list)
     for eid, (ev, _) in scored.items():
-        per_node[ev.node_id].append(eid)
-    by_id: dict[str, MatchResult] = {}
-    for eids in per_node.values():
-        for eid, r in zip(eids, _associate_node([scored[e] for e in eids], p)):
-            by_id[eid] = r
-    return [by_id[eid] for eid in scored]
+        per_node[ev.node_id].append((ev.t_obs, eid))
+    for times in per_node.values():
+        times.sort()   # a fixed order, so results do not depend on the order events arrived in
+    out = []
+    for eid in scored if only is None else only:
+        ev = scored[eid][0]
+        times = per_node[ev.node_id]
+        lo = bisect.bisect_left(times, ev.t_obs - CONTEXT_S, key=lambda x: x[0])
+        hi = bisect.bisect_right(times, ev.t_obs + CONTEXT_S, key=lambda x: x[0])
+        near = [e for _, e in times[lo:hi]]
+        out.append(_associate_node([scored[e] for e in near], p, near.index(eid)))
+    return out

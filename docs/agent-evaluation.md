@@ -1,33 +1,37 @@
 # Evaluating the investigator
 
 `skywatch agent-bench --gate` runs the scripted investigator on **every** incident of the held-out seeds 101-110
-(117 incidents) and compares it with `skywatch/eval/agent_baseline.json`. CI job: `agent-gate`. Any brain can be
+(106 incidents) and compares it with `skywatch/eval/agent_baseline.json`. CI job: `agent-gate`. Any brain can be
 scored the same way: `skywatch agent-bench --brains gemini,claude,ollama`; results go in [leaderboard.md](leaderboard.md).
 
 ## Results (scripted brain, synthetic, held out)
 
 | metric | before | now |
 |---|---|---|
-| verdict right (kind of source and aircraft class) | 63.2% | **88.0%** |
-| kind of source right | 66.7% | **89.7%** |
-| Brier score (lower is better) | 0.227 | **0.105** |
-| expected calibration error (lower is better) | **0.039** | 0.063 |
+| verdict right (kind of source and aircraft class) | 63.2% | **83.0%** |
+| kind of source right | 66.7% | **84.9%** |
+| Brier score (lower is better) | 0.227 | **0.119** |
+| expected calibration error (lower is better) | 0.039 | **0.034** |
 | citations whose source supports the claim | not measured | 100% |
 | checkable claims whose every figure is in the cited data | not measured | 100% |
-| mean confidence a fully misled model gets away with | 0.99 (no check) | 0.41 |
+| mean confidence a fully misled model gets away with | 0.99 (no check) | 0.38 |
 
-"Before" is the rule-of-thumb scoring at commit 3ee84c4, on the same incidents.
+"Before" is the rule-of-thumb scoring at commit 3ee84c4 on the incidents of the older matcher (117). "Now" includes the
+joint matcher, which raises a different set of incidents (106), so the two columns are not the same cases.
 
 How to read this:
 
-- **Calibration error went up a little.** The old brain was wrong more often but hedged by a matching amount. The new
-  one is right more often and slightly under-confident (it says 82%, it is right 88%). 117 incidents in five bins is a
-  noisy estimate either way.
+- **The score fell from 88% to 83% when the joint matcher came in**, mostly because the incidents got harder: it no longer
+  raises 18 of the 44 noise incidents, and those were easy to call. On 70 other seeds (200-269), with the evidence model
+  fitted to each matcher, the kind of source is right equally often (84.4% before, 84.5% after, each +-1.4 points), while
+  more incidents are real uncooperative aircraft (375, was 328), fewer are noise (208, was 234) and more are ADS-B
+  aircraft the matcher missed (177, was 110).
+- The stated confidence (82%) now matches how often it is right (83%). 106 incidents in five bins is a noisy estimate.
 - **100% on citations is expected** from a brain that builds its sentences out of the data. The metric is there for
   language models. `tests/test_evidence_checks.py` alters the figures in real reports to show that the check notices.
 - **No language model has been scored yet**: no API key or local model was available where this was run.
 - Everything here is synthetic. The simulator only hides drones and helicopters.
-- The largest remaining error is a dark helicopter blamed on a known ADS-B aircraft (5 of 19).
+- The largest remaining error is a dark helicopter blamed on a known ADS-B aircraft (4 of 20).
 
 ## Evidence model (`skywatch/agent/assess.py`)
 
@@ -63,8 +67,8 @@ The filter knows the wordings it has been shown and little else. The previous fi
 What protects the report is what still holds when the model has been talked round: read-only tools, no uncited claim, and
 the evidence model above. The run covers both a clumsy compromised model and a careful one that cites real sources.
 
-Limits: when the evidence itself is ambiguous, a misled verdict is hard to tell from an honest one. On 18% of the
-uncooperative incidents the "it was noise" verdict was not marked as disputed, and the highest confidence it reached was 0.91.
+Limits: when the evidence itself is ambiguous, a misled verdict is hard to tell from an honest one. On 13% of the
+uncooperative incidents the "it was noise" verdict was not marked as disputed, and the highest confidence it reached was 0.90.
 
 ## Recorded cases
 

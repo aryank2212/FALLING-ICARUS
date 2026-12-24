@@ -9,7 +9,7 @@ from typing import Any
 
 from .fusion.anomaly import Incident, build_incidents
 from .fusion.assignment import resolve
-from .fusion.association import associate
+from .fusion.association import CONTEXT_S, associate
 from .fusion.calibration import NodeCalibration, estimate_offsets
 from .fusion.chaining import Chain, build_chains
 from .fusion.gnss import GnssReport, InterferenceCell, check_track, interference_map
@@ -83,21 +83,17 @@ def redecide(scored: dict[str, tuple[AcousticEvent, list[Candidate]]], p: Fusion
     return resolve(scored, out, p, decide) if p.one_to_one else out
 
 
-LIVE_CONTEXT_S = 900.0   # an event only competes for passes with events heard around the same time
-
-
 def decide_live(scored: dict[str, tuple[AcousticEvent, list[Candidate]]], results: list[MatchResult], event_id: str,
                 p: FusionParams) -> MatchResult:
-    """Decide one new event in live mode, updating ``results`` in place. With joint association it is
-    weighed together with the node's recent events, and an earlier event whose decision changes
-    (because the new one fits its aircraft better) is replaced. ``scored`` must hold the new event."""
+    """Decide one new event on a dashboard that is not in live mode (live.py has its own engine), updating
+    ``results`` in place. With joint association an earlier event whose decision changes, because the new one
+    fits its aircraft better, is replaced. ``scored`` must hold the new event."""
     ev, cands = scored[event_id]
     if not p.joint_association:
         new = decide(ev, cands, p)
     else:
-        near = {k: v for k, v in scored.items()
-                if v[0].node_id == ev.node_id and abs(v[0].t_obs - ev.t_obs) <= LIVE_CONTEXT_S}
-        again = {r.event_id: r for r in associate(near, p)}
+        near = [k for k, (e, _) in scored.items() if e.node_id == ev.node_id and abs(e.t_obs - ev.t_obs) <= CONTEXT_S]
+        again = {r.event_id: r for r in associate(scored, p, only=near)}
         new = again.pop(event_id)
         for i, r in enumerate(results):
             n = again.get(r.event_id)

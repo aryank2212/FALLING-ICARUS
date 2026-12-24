@@ -115,17 +115,17 @@ def test_live_parameters_are_previewed_then_applied_forward_only(tmp_path):
     c = TestClient(app)
     c.post("/api/node/event", json=_payload(1))
     _settle(app)
-    r = c.post("/api/fusion/rerun", json={"noise_threshold": 0.99}).json()
+    r = c.post("/api/fusion/rerun", json={"noise_posterior": 0.001}).json()
     assert r["mode"] == "preview" and r["counts"]["noise"] == 1 and r["current"]["unknown"] == 1
     assert c.get("/api/state").json()["results"][0]["status"] == "unknown"
-    r = c.post("/api/fusion/rerun", json={"noise_threshold": 0.99, "apply": True}).json()
+    r = c.post("/api/fusion/rerun", json={"noise_posterior": 0.001, "apply": True}).json()
     assert r["params_version"] == 1
     assert c.post("/api/fusion/rerun", json={"temp_c": "hot"}).status_code == 400
     assert c.get("/api/state").json()["results"][0]["status"] == "unknown"      # history stands
     app.state.sky.store.close()
     app2 = _live(tmp_path)
     c2 = TestClient(app2)
-    assert c2.get("/api/state").json()["params"]["noise_threshold"] == 0.99
+    assert c2.get("/api/state").json()["params"]["noise_posterior"] == 0.001
     assert c2.post("/api/node/event", json=_payload(2)).json()["status"] == "noise"
 
 

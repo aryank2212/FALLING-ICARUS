@@ -2,7 +2,7 @@
 
     python tests/ui/live_server.py [port]
 
-Decisions settle after 3 s instead of 135. ``POST /test/feed?up=0|1`` switches the simulated ADS-B feed, and
+Decisions settle after 3 s instead of 195. ``POST /test/feed?up=0|1`` switches the simulated ADS-B feed, and
 ``POST /test/break?n=2`` makes the next n node events fail with 503, as a full disk would.
 """
 

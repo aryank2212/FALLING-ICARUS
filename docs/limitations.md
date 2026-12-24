@@ -52,7 +52,7 @@ Treat the benchmark's hidden-object and unknown-flag numbers as an upper bound.
   reduce this but cannot eliminate it.
 
 ## Live mode
-- Decisions, incidents and alerts come at least 135 s after the sound. A provisional decision can still change.
+- Decisions, incidents and alerts come at least 195 s after the sound. A provisional decision can still change.
 - During an ADS-B outage a real unidentified object is only listed as `unscored`: no incident, no alert.
 - A phone keeps an event for 115 s. A longer loss of connection loses it, because the server refuses older events. The
   ESP32 firmware does not retry at all.

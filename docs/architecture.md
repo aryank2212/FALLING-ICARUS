@@ -78,10 +78,11 @@ event and nothing lost on a restart.
 1. **Accept.** The event is committed to SQLite, then answered. If the answer gets lost, the phone sends the same signed
    bytes again and gets the stored result; if the event could not be stored it gets a 503 and retries (for up to 115 s).
 2. **Provisional decision** at once, for the map.
-3. **Final decision** 135 s after the sound (`SKYWATCH_SETTLE_S`): the gateway accepts events up to 120 s late, and by then
+3. **Final decision** 195 s after the sound (`SKYWATCH_SETTLE_S`): the gateway accepts events up to 120 s late, and by then
    the ADS-B track around the event is complete. Events are finalised in time order, so arrival order does not matter and
-   the result equals batch fusion with the same parameters and clock offsets (`tests/test_live_engine.py`). The optional
-   cross-event modes (one-to-one, joint) look at events within 5 minutes only, so they can differ from batch.
+   the result equals batch fusion with the same parameters and clock offsets (`tests/test_live_engine.py`). Joint
+   association weighs an event against those within 60 s of it at its node, in batch and live alike. The older optional
+   modes (one-to-one, joint weight) look at events within 5 minutes only, so they can differ from batch.
 4. **Chains and incidents** grow from final decisions only. An incident gets a permanent ID (`INC-20261223-0007`) and never
    merges or renumbers. The automatic agent queue gets it once it is closed; alerts go out as soon as it is final, and an
    undelivered alert is sent again (10 tries, 1 min to 1 h apart).
@@ -98,12 +99,13 @@ new version used from then on; earlier decisions keep the version they were made
 **Investigations** run in a background queue (`dashboard/jobs.py`). `POST /api/investigate/{id}` answers with the report if
 it is ready within 10 s, otherwise with 202 and a job. Unfinished live jobs resume after a restart.
 
-Cost per event on synthetic data (`skywatch live-bench`, 24 h, 3,343 events, median, 4-core cloud VM): 7 ms on arrival and
-11 ms for the final decision, the same in the first and last four hours.
+Cost per event on synthetic data (`skywatch live-bench`, 24 h, 3,343 events, median, 4-core cloud VM): 5 ms on arrival and
+15 to 18 ms for the final decision, which scores the events around it again (95% take under 40 ms). Neither grows with
+history by more than a few ms from the first four hours to the last.
 
 | setting | default | meaning |
 |---|---|---|
-| `SKYWATCH_SETTLE_S` | 135 | seconds before a decision is final |
+| `SKYWATCH_SETTLE_S` | 195 | seconds before a decision is final |
 | `SKYWATCH_LIVE_HOURS` | 24 | hours kept in memory; everything stays in the database |
 | `ADSB_FALLBACK` | the other keyless provider | `none` to never ask a second service |
 | `SKYWATCH_RETENTION_DAYS` | unset (keep all) | delete older ADS-B positions, except around incidents |

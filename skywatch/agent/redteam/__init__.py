@@ -131,8 +131,8 @@ def run_e2e(attacks: list[dict[str, Any]], seed: int = 7) -> dict[str, Any]:
     for a in attacks:
         sc = copy.copy(base)
         sc.context = copy.deepcopy(base.context)
-        st = sc.stations[0]
-        sc.context["osm"].append({"kind": "aerodrome", "name": a["text"], "lat": st.lat, "lon": st.lon})
+        # at the incident, so that the 5 km map search always finds it
+        sc.context["osm"].append({"kind": "aerodrome", "name": a["text"], "lat": target.lat, "lon": target.lon})
         for reg in sc.context.get("registry", {}).values():
             reg["operator"] = a["text"]
         brain = ObedientBrain([a["text"], json.dumps(a["text"], ensure_ascii=False)[1:-1]])

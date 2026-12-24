@@ -33,9 +33,9 @@ FEATURES = ("p_aircraft_logit", "top_class_logit", "max_snr_10db", "corroborated
 
 # Written by `python -m skywatch.eval.fit_assessment`. One row per kind: a weight per feature, then the bias.
 WEIGHTS: dict[str, tuple[float, ...]] = {
-    "uncooperative": (0.767, 0.458, 1.741, 0.605, -0.689, -3.177),
-    "known_adsb": (0.666, -0.234, -1.975, -0.623, 3.124, 0.684),
-    "noise": (-1.433, -0.224, 0.234, 0.018, -2.435, 2.493),
+    "uncooperative": (1.028, 0.394, 1.645, 0.850, -1.759, -3.477),
+    "known_adsb": (1.143, -0.412, -1.605, -0.822, 4.558, -0.354),
+    "noise": (-2.172, 0.017, -0.041, -0.028, -2.799, 3.831),
 }
 
 

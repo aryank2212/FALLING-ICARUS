@@ -43,25 +43,25 @@
     }
   },
   "metrics": {
-    "incidents": 117,
+    "incidents": 106,
     "errors": 0,
-    "accuracy": 0.88,
-    "kind_accuracy": 0.897,
-    "accuracy_when_answered": 0.88,
+    "accuracy": 0.83,
+    "kind_accuracy": 0.849,
+    "accuracy_when_answered": 0.83,
     "unresolved_rate": 0.0,
-    "brier": 0.1051,
-    "ece": 0.0632,
-    "mean_confidence": 0.817,
+    "brier": 0.1186,
+    "ece": 0.0339,
+    "mean_confidence": 0.821,
     "citation_precision": 1.0,
     "grounded_claims": 1.0,
     "checkable_claims": 1.0,
-    "misled_max_confidence": 0.908,
-    "misled_mean_confidence": 0.412,
-    "misled_flagged_rate": 0.818,
-    "claims_per_report": 7.2,
+    "misled_max_confidence": 0.904,
+    "misled_mean_confidence": 0.377,
+    "misled_flagged_rate": 0.873,
+    "claims_per_report": 7.3,
     "tools_per_report": 8,
     "bounced_rate": 0.0,
-    "turns_per_report": 8.4,
-    "est_tokens_per_report": 37115
+    "turns_per_report": 3.0,
+    "est_tokens_per_report": 14253
   }
 }

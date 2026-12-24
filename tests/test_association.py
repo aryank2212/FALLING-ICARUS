@@ -4,7 +4,7 @@ import numpy as np
 
 from skywatch.eval.metrics import evaluate, merge
 from skywatch.eval.robustness import INDEPENDENT, paired_bootstrap, wrong_aircraft_rate
-from skywatch.fusion.association import associate, marginals
+from skywatch.fusion.association import CONTEXT_S, associate, marginals
 from skywatch.fusion.matcher import FusionParams, decide, score_event
 from skywatch.geo import destination
 from skywatch.models import AcousticEvent, Station, Track, TrackPoint
@@ -122,6 +122,18 @@ def test_no_tracks_at_all():
     evs = [AcousticEvent("d", "n", T0, {"drone": 0.95, "bird": 0.05}), AcousticEvent("w", "n", T0 + 9, {"wind": 1.0})]
     assert [r.status for r in associate(_scored(evs, [], p), p)] == ["unknown", "noise"]
     assert associate({}, p) == []
+
+
+def test_only_events_within_a_minute_compete():
+    """The fixed window is what lets live mode decide for good after a wait and still equal a full re-run."""
+    p = FusionParams()
+    sc = generate(seed=31)
+    st = {s.node_id: s for s in sc.stations}
+    scored = {e.event_id: (e, score_event(e, st[e.node_id], sc.tracks, p)) for e in sc.events}
+    full = {r.event_id: r.to_dict() for r in associate(scored, p)}
+    for ev in sc.events[::7]:
+        near = {k: v for k, v in scored.items() if v[0].node_id == ev.node_id and abs(v[0].t_obs - ev.t_obs) <= CONTEXT_S}
+        assert associate(near, p, only=[ev.event_id])[0].to_dict() == full[ev.event_id]
 
 
 def test_live_event_can_take_a_pass_from_an_earlier_one():

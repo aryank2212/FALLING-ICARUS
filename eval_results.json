@@ -9,9 +9,9 @@
     "runs": 10,
     "n_events": 1373,
     "counts": {
-      "adsb->matched": 805,
+      "adsb->matched": 806,
       "adsb->noise": 35,
-      "adsb->unknown": 30,
+      "adsb->unknown": 29,
       "noise->matched": 14,
       "noise->noise": 355,
       "noise->unknown": 31,
@@ -20,23 +20,23 @@
       "unknown->unknown": 79
     },
     "track_matching": {
-      "precision": 0.8756,
-      "recall": 0.8414,
-      "f1": 0.8581,
-      "tp": 732,
-      "fp": 104,
-      "fn": 138
+      "precision": 0.8722,
+      "recall": 0.8391,
+      "f1": 0.8553,
+      "tp": 730,
+      "fp": 107,
+      "fn": 140
     },
     "unknown_flag": {
-      "precision": 0.5643,
+      "precision": 0.5683,
       "recall": 0.767,
-      "f1": 0.6502,
+      "f1": 0.6529,
       "tp": 79,
-      "fp": 61,
+      "fp": 60,
       "fn": 24
     },
     "false_alarm_rate_noise": 0.0775,
-    "adsb_flagged_unknown_rate": 0.0345,
+    "adsb_flagged_unknown_rate": 0.0333,
     "class_acoustic": {
       "jet": {
         "precision": 0.9264,
@@ -118,27 +118,27 @@
       "flagged": 60,
       "recall": 0.8571
     },
-    "fusion_latency_ms_per_event_mean": 5.58,
+    "fusion_latency_ms_per_event_mean": 5.29,
     "report_latency_ms_scripted": {
-      "mean": 71.7,
-      "max": 120.5,
+      "mean": 175.4,
+      "max": 316.4,
       "n": 30
     },
     "calibration": {
-      "nodes_calibrated": 5,
-      "mean_abs_error_s": 1.348
+      "nodes_calibrated": 6,
+      "mean_abs_error_s": 1.156
     },
     "gnss_spoof_detected": "10/10",
-    "incidents": 107,
-    "multi_station_chains": 285
+    "incidents": 106,
+    "multi_station_chains": 284
   },
   "ablation_no_sound_delay": {
     "runs": 10,
     "n_events": 1373,
     "counts": {
-      "adsb->matched": 753,
-      "adsb->noise": 42,
-      "adsb->unknown": 75,
+      "adsb->matched": 755,
+      "adsb->noise": 43,
+      "adsb->unknown": 72,
       "noise->matched": 38,
       "noise->noise": 334,
       "noise->unknown": 28,
@@ -147,23 +147,23 @@
       "unknown->unknown": 68
     },
     "track_matching": {
-      "precision": 0.6793,
-      "recall": 0.6402,
-      "f1": 0.6592,
-      "tp": 557,
+      "precision": 0.68,
+      "recall": 0.6425,
+      "f1": 0.6608,
+      "tp": 559,
       "fp": 263,
-      "fn": 313
+      "fn": 311
     },
     "unknown_flag": {
-      "precision": 0.3977,
+      "precision": 0.4048,
       "recall": 0.6602,
-      "f1": 0.4964,
+      "f1": 0.5018,
       "tp": 68,
-      "fp": 103,
+      "fp": 100,
       "fn": 35
     },
     "false_alarm_rate_noise": 0.07,
-    "adsb_flagged_unknown_rate": 0.0862,
+    "adsb_flagged_unknown_rate": 0.0828,
     "class_acoustic": {
       "jet": {
         "precision": 0.9264,
@@ -204,12 +204,12 @@
     },
     "class_fused": {
       "jet": {
-        "precision": 0.8996,
-        "recall": 0.832,
-        "f1": 0.8645,
-        "tp": 421,
+        "precision": 0.8998,
+        "recall": 0.834,
+        "f1": 0.8656,
+        "tp": 422,
         "fp": 47,
-        "fn": 85
+        "fn": 84
       },
       "prop": {
         "precision": 0.7459,
@@ -220,11 +220,11 @@
         "fn": 27
       },
       "helicopter": {
-        "precision": 0.845,
+        "precision": 0.8492,
         "recall": 0.8164,
-        "f1": 0.8305,
+        "f1": 0.8325,
         "tp": 169,
-        "fp": 31,
+        "fp": 30,
         "fn": 38
       },
       "drone": {
@@ -236,7 +236,7 @@
         "fn": 11
       },
       "_accuracy": {
-        "value": 0.8345,
+        "value": 0.8356,
         "n": 973
       }
     },
@@ -245,47 +245,47 @@
       "flagged": 53,
       "recall": 0.7571
     },
-    "fusion_latency_ms_per_event_mean": 7.44,
+    "fusion_latency_ms_per_event_mean": 5.24,
     "calibration": {
       "nodes_calibrated": 12,
       "mean_abs_error_s": 6.041
     },
     "gnss_spoof_detected": "10/10",
-    "incidents": 129,
-    "multi_station_chains": 245
+    "incidents": 128,
+    "multi_station_chains": 247
   },
   "ablation_no_weather": {
     "runs": 10,
     "n_events": 1373,
     "counts": {
-      "adsb->matched": 806,
+      "adsb->matched": 807,
       "adsb->noise": 35,
-      "adsb->unknown": 29,
+      "adsb->unknown": 28,
       "noise->matched": 14,
-      "noise->noise": 355,
-      "noise->unknown": 31,
+      "noise->noise": 356,
+      "noise->unknown": 30,
       "unknown->matched": 18,
       "unknown->noise": 7,
       "unknown->unknown": 78
     },
     "track_matching": {
-      "precision": 0.8747,
-      "recall": 0.8425,
-      "f1": 0.8583,
-      "tp": 733,
-      "fp": 105,
-      "fn": 137
+      "precision": 0.8713,
+      "recall": 0.8402,
+      "f1": 0.8555,
+      "tp": 731,
+      "fp": 108,
+      "fn": 139
     },
     "unknown_flag": {
-      "precision": 0.5652,
+      "precision": 0.5735,
       "recall": 0.7573,
-      "f1": 0.6473,
+      "f1": 0.6527,
       "tp": 78,
-      "fp": 60,
+      "fp": 58,
       "fn": 25
     },
-    "false_alarm_rate_noise": 0.0775,
-    "adsb_flagged_unknown_rate": 0.0333,
+    "false_alarm_rate_noise": 0.075,
+    "adsb_flagged_unknown_rate": 0.0322,
     "class_acoustic": {
       "jet": {
         "precision": 0.9264,
@@ -367,67 +367,67 @@
       "flagged": 60,
       "recall": 0.8571
     },
-    "fusion_latency_ms_per_event_mean": 7.65,
+    "fusion_latency_ms_per_event_mean": 6.28,
     "calibration": {
-      "nodes_calibrated": 5,
-      "mean_abs_error_s": 1.4
+      "nodes_calibrated": 6,
+      "mean_abs_error_s": 1.197
     },
     "gnss_spoof_detected": "10/10",
-    "incidents": 106,
-    "multi_station_chains": 284
+    "incidents": 104,
+    "multi_station_chains": 286
   },
   "joint_vs_independent": {
     "standard": {
       "track_f1": {
         "old": 0.8157,
-        "new": 0.8581,
+        "new": 0.8553,
         "new_ci": [
-          0.8309,
-          0.883
+          0.827,
+          0.8796
         ],
-        "diff": 0.0424,
+        "diff": 0.0396,
         "diff_ci": [
-          0.0303,
-          0.0543
+          0.0276,
+          0.0506
         ]
       },
       "wrong_aircraft_rate": {
         "old": 0.1172,
-        "new": 0.0839,
+        "new": 0.0874,
         "new_ci": [
-          0.0616,
-          0.1083
+          0.065,
+          0.1121
         ],
-        "diff": -0.0333,
+        "diff": -0.0299,
         "diff_ci": [
-          -0.0449,
-          -0.0204
+          -0.0417,
+          -0.0172
         ]
       },
       "unknown_f1": {
         "old": 0.6036,
-        "new": 0.6502,
+        "new": 0.6529,
         "new_ci": [
-          0.5644,
-          0.7298
+          0.5671,
+          0.7277
         ],
-        "diff": 0.0466,
+        "diff": 0.0493,
         "diff_ci": [
-          -0.0096,
-          0.1106
+          -0.0083,
+          0.1141
         ]
       },
       "noise_false_alarm_rate": {
         "old": 0.0925,
         "new": 0.0775,
         "new_ci": [
-          0.055,
-          0.1025
+          0.0525,
+          0.105
         ],
         "diff": -0.015,
         "diff_ci": [
-          -0.04,
-          0.0125
+          -0.0375,
+          0.01
         ]
       },
       "hidden_object_recall": {
@@ -514,41 +514,41 @@
     "busy": {
       "track_f1": {
         "old": 0.7343,
-        "new": 0.7936,
+        "new": 0.7927,
         "new_ci": [
-          0.7712,
-          0.8139
+          0.7721,
+          0.8115
         ],
-        "diff": 0.0593,
+        "diff": 0.0584,
         "diff_ci": [
-          0.0454,
-          0.0716
+          0.0458,
+          0.0703
         ]
       },
       "wrong_aircraft_rate": {
         "old": 0.2063,
-        "new": 0.158,
+        "new": 0.1593,
         "new_ci": [
-          0.1384,
-          0.1791
+          0.14,
+          0.1796
         ],
-        "diff": -0.0483,
+        "diff": -0.047,
         "diff_ci": [
-          -0.063,
-          -0.0302
+          -0.0624,
+          -0.0297
         ]
       },
       "unknown_f1": {
         "old": 0.2989,
-        "new": 0.4188,
+        "new": 0.412,
         "new_ci": [
           0.3639,
-          0.479
+          0.4686
         ],
-        "diff": 0.1199,
+        "diff": 0.1131,
         "diff_ci": [
-          0.0774,
-          0.1654
+          0.0759,
+          0.1542
         ]
       },
       "noise_false_alarm_rate": {
@@ -566,43 +566,43 @@
       },
       "hidden_object_recall": {
         "old": 0.3514,
-        "new": 0.6351,
+        "new": 0.6216,
         "new_ci": [
-          0.5519,
-          0.7348
+          0.5473,
+          0.7
         ],
-        "diff": 0.2837,
+        "diff": 0.2702,
         "diff_ci": [
-          0.2206,
-          0.3472
+          0.2191,
+          0.32
         ]
       }
     },
     "single_mic": {
       "track_f1": {
         "old": 0.7695,
-        "new": 0.8192,
+        "new": 0.8115,
         "new_ci": [
-          0.7818,
-          0.8586
+          0.7713,
+          0.8503
         ],
-        "diff": 0.0497,
+        "diff": 0.042,
         "diff_ci": [
-          0.0333,
-          0.0692
+          0.0239,
+          0.0644
         ]
       },
       "wrong_aircraft_rate": {
         "old": 0.1498,
-        "new": 0.1086,
+        "new": 0.1161,
         "new_ci": [
-          0.0843,
-          0.1291
+          0.0945,
+          0.1337
         ],
-        "diff": -0.0412,
+        "diff": -0.0337,
         "diff_ci": [
-          -0.0584,
-          -0.0231
+          -0.0543,
+          -0.0111
         ]
       },
       "unknown_f1": {
@@ -650,34 +650,34 @@
     "runs": 10,
     "n_events": 1373,
     "counts": {
-      "adsb->matched": 804,
+      "adsb->matched": 805,
       "adsb->noise": 35,
-      "adsb->unknown": 31,
+      "adsb->unknown": 30,
       "noise->matched": 15,
-      "noise->noise": 354,
-      "noise->unknown": 31,
-      "unknown->matched": 19,
+      "noise->noise": 352,
+      "noise->unknown": 33,
+      "unknown->matched": 20,
       "unknown->noise": 5,
-      "unknown->unknown": 79
+      "unknown->unknown": 78
     },
     "track_matching": {
-      "precision": 0.8723,
-      "recall": 0.8402,
-      "f1": 0.856,
-      "tp": 731,
-      "fp": 107,
-      "fn": 139
+      "precision": 0.8667,
+      "recall": 0.8368,
+      "f1": 0.8515,
+      "tp": 728,
+      "fp": 112,
+      "fn": 142
     },
     "unknown_flag": {
-      "precision": 0.5603,
-      "recall": 0.767,
-      "f1": 0.6475,
-      "tp": 79,
-      "fp": 62,
-      "fn": 24
+      "precision": 0.5532,
+      "recall": 0.7573,
+      "f1": 0.6393,
+      "tp": 78,
+      "fp": 63,
+      "fn": 25
     },
-    "false_alarm_rate_noise": 0.0775,
-    "adsb_flagged_unknown_rate": 0.0356,
+    "false_alarm_rate_noise": 0.0825,
+    "adsb_flagged_unknown_rate": 0.0345,
     "class_acoustic": {
       "jet": {
         "precision": 0.9264,
@@ -718,11 +718,11 @@
     },
     "class_fused": {
       "jet": {
-        "precision": 0.9618,
+        "precision": 0.9597,
         "recall": 0.8953,
-        "f1": 0.9273,
+        "f1": 0.9264,
         "tp": 453,
-        "fp": 18,
+        "fp": 19,
         "fn": 53
       },
       "prop": {
@@ -742,76 +742,76 @@
         "fn": 17
       },
       "drone": {
-        "precision": 0.9556,
-        "recall": 0.8431,
-        "f1": 0.8958,
-        "tp": 43,
+        "precision": 0.9545,
+        "recall": 0.8235,
+        "f1": 0.8842,
+        "tp": 42,
         "fp": 2,
-        "fn": 8
+        "fn": 9
       },
       "_accuracy": {
-        "value": 0.9003,
+        "value": 0.8993,
         "n": 973
       }
     },
     "hidden_objects": {
       "heard": 70,
-      "flagged": 57,
-      "recall": 0.8143
+      "flagged": 56,
+      "recall": 0.8
     },
-    "fusion_latency_ms_per_event_mean": 7.6,
+    "fusion_latency_ms_per_event_mean": 4.98,
     "calibration": {
-      "nodes_calibrated": 5,
-      "mean_abs_error_s": 1.348
+      "nodes_calibrated": 6,
+      "mean_abs_error_s": 1.156
     },
     "gnss_spoof_detected": "10/10",
     "incidents": 106,
-    "multi_station_chains": 286
+    "multi_station_chains": 285
   },
   "calibration": {
     "temperature": 0.8409,
-    "nll_at_1": 0.43463166459663183,
-    "nll_at_best": 0.4237156856318712,
+    "nll_at_1": 0.434666070712918,
+    "nll_at_best": 0.4235891129904209,
     "test": {
       "match": {
         "n": 973,
-        "ece": 0.0492,
-        "brier": 0.085,
+        "ece": 0.0468,
+        "brier": 0.0851,
         "bins": [
           {
             "lo": 0.0,
             "hi": 0.1,
-            "n": 71,
-            "mean_pred": 0.0134,
-            "frac_true": 0.0704
+            "n": 69,
+            "mean_pred": 0.0123,
+            "frac_true": 0.0725
           },
           {
             "lo": 0.1,
             "hi": 0.2,
             "n": 18,
-            "mean_pred": 0.1512,
-            "frac_true": 0.2778
+            "mean_pred": 0.1564,
+            "frac_true": 0.2222
           },
           {
             "lo": 0.2,
             "hi": 0.3,
-            "n": 20,
-            "mean_pred": 0.251,
-            "frac_true": 0.3
+            "n": 21,
+            "mean_pred": 0.2508,
+            "frac_true": 0.3333
           },
           {
             "lo": 0.3,
             "hi": 0.4,
-            "n": 34,
-            "mean_pred": 0.3466,
-            "frac_true": 0.3529
+            "n": 35,
+            "mean_pred": 0.348,
+            "frac_true": 0.3429
           },
           {
             "lo": 0.4,
             "hi": 0.5,
-            "n": 45,
-            "mean_pred": 0.4528,
-            "frac_true": 0.5556
+            "n": 44,
+            "mean_pred": 0.4527,
+            "frac_true": 0.5227
           },
           {
             "lo": 0.5,
@@ -823,42 +823,42 @@
           {
             "lo": 0.6,
             "hi": 0.7,
-            "n": 59,
-            "mean_pred": 0.6517,
-            "frac_true": 0.8814
+            "n": 60,
+            "mean_pred": 0.6513,
+            "frac_true": 0.8667
           },
           {
             "lo": 0.7,
             "hi": 0.8,
-            "n": 63,
-            "mean_pred": 0.7484,
-            "frac_true": 0.8413
+            "n": 62,
+            "mean_pred": 0.7478,
+            "frac_true": 0.8548
           },
           {
             "lo": 0.8,
             "hi": 0.9,
             "n": 103,
-            "mean_pred": 0.853,
+            "mean_pred": 0.8518,
             "frac_true": 0.9126
           },
           {
             "lo": 0.9,
             "hi": 1.0,
-            "n": 495,
-            "mean_pred": 0.9761,
-            "frac_true": 0.9818
+            "n": 496,
+            "mean_pred": 0.9756,
+            "frac_true": 0.9798
           }
         ]
       },
       "unknown": {
         "n": 973,
-        "ece": 0.0693,
-        "brier": 0.0493,
+        "ece": 0.0678,
+        "brier": 0.0485,
         "bins": [
           {
             "lo": 0.0,
             "hi": 0.1,
-            "n": 634,
+            "n": 635,
             "mean_pred": 0.0259,
             "frac_true": 0.0063
           },
@@ -873,57 +873,57 @@
             "lo": 0.2,
             "hi": 0.3,
             "n": 49,
-            "mean_pred": 0.2489,
+            "mean_pred": 0.2497,
             "frac_true": 0.0204
           },
           {
             "lo": 0.3,
             "hi": 0.4,
-            "n": 43,
-            "mean_pred": 0.3414,
-            "frac_true": 0.093
+            "n": 45,
+            "mean_pred": 0.3425,
+            "frac_true": 0.0889
           },
           {
             "lo": 0.4,
             "hi": 0.5,
-            "n": 22,
-            "mean_pred": 0.4434,
-            "frac_true": 0.2727
+            "n": 20,
+            "mean_pred": 0.4412,
+            "frac_true": 0.3
           },
           {
             "lo": 0.5,
             "hi": 0.6,
             "n": 12,
-            "mean_pred": 0.5509,
+            "mean_pred": 0.5468,
             "frac_true": 0.25
           },
           {
             "lo": 0.6,
             "hi": 0.7,
-            "n": 8,
-            "mean_pred": 0.664,
+            "n": 10,
+            "mean_pred": 0.6655,
             "frac_true": 0.5
           },
           {
             "lo": 0.7,
             "hi": 0.8,
-            "n": 14,
-            "mean_pred": 0.7608,
-            "frac_true": 0.5
+            "n": 12,
+            "mean_pred": 0.7662,
+            "frac_true": 0.5833
           },
           {
             "lo": 0.8,
             "hi": 0.9,
-            "n": 13,
-            "mean_pred": 0.8467,
-            "frac_true": 0.5385
+            "n": 14,
+            "mean_pred": 0.8409,
+            "frac_true": 0.5714
           },
           {
             "lo": 0.9,
             "hi": 1.0,
-            "n": 69,
-            "mean_pred": 0.9848,
-            "frac_true": 0.8841
+            "n": 67,
+            "mean_pred": 0.9859,
+            "frac_true": 0.8806
           }
         ]
       }
@@ -937,10 +937,24 @@
         "unknown_threshold": 0.5,
         "noise_posterior": 0.45
       },
-      "objective": 0.6005,
-      "track_f1": 0.8736,
+      "objective": 0.6007,
+      "track_f1": 0.8739,
       "unknown_f1": 0.664,
       "noise_far": 0.0725,
+      "hidden_recall": 0.8671,
+      "no_worse_than_old": true
+    },
+    {
+      "params": {
+        "null_prior": 0.25,
+        "noise_prior": 0.5,
+        "unknown_threshold": 0.5,
+        "noise_posterior": 0.55
+      },
+      "objective": 0.5951,
+      "track_f1": 0.8709,
+      "unknown_f1": 0.6574,
+      "noise_far": 0.0813,
       "hidden_recall": 0.8671,
       "no_worse_than_old": true
     },
@@ -951,25 +965,11 @@
         "unknown_threshold": 0.6,
         "noise_posterior": 0.35
       },
-      "objective": 0.594,
-      "track_f1": 0.8736,
-      "unknown_f1": 0.6508,
+      "objective": 0.5938,
+      "track_f1": 0.8745,
+      "unknown_f1": 0.6494,
       "noise_far": 0.0788,
       "hidden_recall": 0.8531,
-      "no_worse_than_old": true
-    },
-    {
-      "params": {
-        "null_prior": 0.25,
-        "noise_prior": 0.5,
-        "unknown_threshold": 0.5,
-        "noise_posterior": 0.55
-      },
-      "objective": 0.5938,
-      "track_f1": 0.869,
-      "unknown_f1": 0.6561,
-      "noise_far": 0.0813,
-      "hidden_recall": 0.8671,
       "no_worse_than_old": true
     },
     {
@@ -980,8 +980,8 @@
         "noise_posterior": 0.35
       },
       "objective": 0.5936,
-      "track_f1": 0.8737,
-      "unknown_f1": 0.6454,
+      "track_f1": 0.875,
+      "unknown_f1": 0.6439,
       "noise_far": 0.07,
       "hidden_recall": 0.8182,
       "no_worse_than_old": true
@@ -993,9 +993,9 @@
         "unknown_threshold": 0.6,
         "noise_posterior": 0.55
       },
-      "objective": 0.5933,
-      "track_f1": 0.8702,
-      "unknown_f1": 0.6499,
+      "objective": 0.5934,
+      "track_f1": 0.8719,
+      "unknown_f1": 0.6484,
       "noise_far": 0.0737,
       "hidden_recall": 0.8392,
       "no_worse_than_old": true
@@ -1007,9 +1007,9 @@
         "unknown_threshold": 0.7,
         "noise_posterior": 0.45
       },
-      "objective": 0.5895,
-      "track_f1": 0.8725,
-      "unknown_f1": 0.6418,
+      "objective": 0.5894,
+      "track_f1": 0.8738,
+      "unknown_f1": 0.6403,
       "noise_far": 0.0813,
       "hidden_recall": 0.8531,
       "no_worse_than_old": true
@@ -1021,9 +1021,9 @@
         "unknown_threshold": 0.7,
         "noise_posterior": 0.55
       },
-      "objective": 0.5851,
-      "track_f1": 0.863,
-      "unknown_f1": 0.6403,
+      "objective": 0.5864,
+      "track_f1": 0.865,
+      "unknown_f1": 0.6417,
       "noise_far": 0.0813,
       "hidden_recall": 0.8531,
       "no_worse_than_old": true
@@ -1035,8 +1035,8 @@
         "unknown_threshold": 0.5,
         "noise_posterior": 0.35
       },
-      "objective": 0.6188,
-      "track_f1": 0.8736,
+      "objective": 0.619,
+      "track_f1": 0.8739,
       "unknown_f1": 0.6835,
       "noise_far": 0.02,
       "hidden_recall": 0.7832,
@@ -1049,25 +1049,25 @@
         "unknown_threshold": 0.6,
         "noise_posterior": 0.35
       },
-      "objective": 0.6175,
-      "track_f1": 0.8744,
-      "unknown_f1": 0.678,
+      "objective": 0.6171,
+      "track_f1": 0.875,
+      "unknown_f1": 0.6764,
       "noise_far": 0.0175,
-      "hidden_recall": 0.7692,
+      "hidden_recall": 0.7622,
       "no_worse_than_old": false
     },
     {
       "params": {
-        "null_prior": 0.25,
+        "null_prior": 0.1,
         "noise_prior": 0.35,
-        "unknown_threshold": 0.7,
-        "noise_posterior": 0.35
+        "unknown_threshold": 0.4,
+        "noise_posterior": 0.55
       },
-      "objective": 0.614,
-      "track_f1": 0.8746,
-      "unknown_f1": 0.6667,
-      "noise_far": 0.0125,
-      "hidden_recall": 0.7203,
+      "objective": 0.6149,
+      "track_f1": 0.8734,
+      "unknown_f1": 0.6731,
+      "noise_far": 0.0187,
+      "hidden_recall": 0.7413,
       "no_worse_than_old": false
     }
   ]
