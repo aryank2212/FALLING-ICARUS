@@ -36,27 +36,37 @@ def _detector():
     return cv2.FaceDetectorYN.create(str(YUNET), "", (320, 320), 0.6, 0.3, 5000)
 
 
+# Minimum detector score per image scale. Chosen on real photos (docs/vision-evaluation.md): a missed face costs
+# more than some extra blur, so these are lower than the detector's usual 0.6.
+FACE_SCORE = {1.0: 0.4, 0.5: 0.5, 2.0: 0.5}
+
+
 def detect_faces(im: Image.Image, tile: int = 1280, flip: bool = True, upscale_small: bool = True) -> list[tuple[int, int, int, int]]:
     """Face boxes (x0, y0, x1, y1) in pixels, from several passes merged (#52):
 
     * overlapping full-resolution tiles, so small faces in crowds are not lost to downscaling,
+    * a half-size pass, because the detector misses faces that fill much of its input,
     * the mirrored image, because detectors find profiles facing one way more readily than the other,
     * a 2x upscaled pass for images under 800 px, where faces are only a few pixels tall.
     Blurring a little too much is the safe side here, so passes are unioned, not intersected."""
+    import cv2
     arr = np.asarray(im.convert("RGB"))[:, :, ::-1].copy()  # RGB -> BGR
-    boxes = _detect_tiles(arr, tile)
-    w = arr.shape[1]
-    if flip:
-        boxes += [(w - x1, y0, w - x0, y1) for x0, y0, x1, y1 in _detect_tiles(arr[:, ::-1].copy(), tile)]
-    if upscale_small and max(arr.shape[:2]) < 800:
-        import cv2
-        big = cv2.resize(arr, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
-        boxes += [(x0 // 2, y0 // 2, x1 // 2, y1 // 2) for x0, y0, x1, y1 in _detect_tiles(big, tile)]
+    longest = max(arr.shape[:2])
+    scales = [1.0] + ([0.5] if longest >= 640 else []) + ([2.0] if upscale_small and longest < 800 else [])
+    boxes: list[tuple[int, int, int, int]] = []
+    for k in scales:
+        a = arr if k == 1.0 else cv2.resize(arr, None, fx=k, fy=k, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
+        found = _detect_tiles(a, tile, FACE_SCORE[k])
+        if flip:
+            w = a.shape[1]
+            found += [(w - x1, y0, w - x0, y1) for x0, y0, x1, y1 in _detect_tiles(a[:, ::-1].copy(), tile, FACE_SCORE[k])]
+        boxes += [(int(x0 / k), int(y0 / k), int(x1 / k), int(y1 / k)) for x0, y0, x1, y1 in found]
     return _merge(boxes)
 
 
-def _detect_tiles(arr: np.ndarray, tile: int) -> list[tuple[int, int, int, int]]:
+def _detect_tiles(arr: np.ndarray, tile: int, min_score: float = 0.6) -> list[tuple[int, int, int, int]]:
     det = _detector()
+    det.setScoreThreshold(min_score)
     h, w = arr.shape[:2]
     boxes: list[tuple[int, int, int, int]] = []
     step = int(tile * 0.8)
@@ -100,7 +110,7 @@ def _people_boxes(arr_bgr: np.ndarray) -> list[tuple[int, int, int, int, float]]
         raise PeopleDetectorUnavailable("person blur needs OpenCV with HOG (4.x) or pip install 'skywatch[vision]'") from e
     det = model.predict(Image.fromarray(arr_bgr[:, :, ::-1]), threshold=0.35)
     return [(int(b[0]), int(b[1]), int(b[2]), int(b[3]), float(c))
-            for b, cid, c in zip(det.xyxy, det.class_id, det.confidence) if classes[int(cid)] == "person"]
+            for b, cid, c in zip(det.xyxy, det.class_id, det.confidence) if classes.get(int(cid)) == "person"]
 
 
 def detect_people(im: Image.Image, heads_only: bool = True) -> list[tuple[int, int, int, int]]:
@@ -123,9 +133,16 @@ def detect_people(im: Image.Image, heads_only: bool = True) -> list[tuple[int, i
 
 
 def _merge(boxes: list[tuple[int, int, int, int]]) -> list[tuple[int, int, int, int]]:
+    """One box per object. Boxes of the same object grow to enclose each other: dropping one could uncover part of a face."""
     out: list[tuple[int, int, int, int]] = []
     for b in sorted(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]), reverse=True):
-        if not any(_iou(b, o) > 0.3 for o in out):
+        for i, o in enumerate(out):
+            if _iou(b, o) > 0.3:
+                out[i] = (min(b[0], o[0]), min(b[1], o[1]), max(b[2], o[2]), max(b[3], o[3]))
+                break
+            if b[0] >= o[0] and b[1] >= o[1] and b[2] <= o[2] and b[3] <= o[3]:
+                break
+        else:
             out.append(b)
     return out
 

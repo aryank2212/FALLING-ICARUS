@@ -58,6 +58,32 @@ def test_same_answers_as_batch_fusion(sc, full_run):
     assert not full_run.pending
 
 
+def test_camera_seen_after_arrival_gives_the_same_answers_as_batch_fusion(tmp_path):
+    """The boxes arrive once the detector is done. They must be on the stored event, or the final decision would miss them."""
+    import copy
+
+    from skywatch.eval.camera_bench import add_cameras
+    sc = generate(seed=105, duration_s=1500, n_adsb=20)
+    plain = run_fusion(sc.stations, sc.tracks, copy.deepcopy(sc.events), calibrate=False)
+    add_cameras(sc, True, 2.0, 0.2, 1)
+    batch = run_fusion(sc.stations, sc.tracks, sc.events, calibrate=False)
+    seen = {ev.event_id: ev.camera for ev in sc.events}
+    e = _engine(sc, tmp_path / "c.sqlite")
+    ingest = e.ingest
+
+    def ingest_then_look(ev, st, digest=None):
+        ev = copy.deepcopy(ev)
+        ev.camera = None
+        ingest(ev, st, digest)
+        return e.add_camera(ev.event_id, seen[ev.event_id])
+    e.ingest = ingest_then_look
+    replay(e, sc)
+    want = {r.event_id: (r.status, r.icao24, r.p_unknown, r.confidence) for r in batch.results}
+    assert _decisions(e) == want and not e.pending
+    assert want != {r.event_id: (r.status, r.icao24, r.p_unknown, r.confidence) for r in plain.results}   # the camera did matter
+    assert {ev.event_id: ev.camera for ev in e.store.events()} == seen
+
+
 def test_arrival_order_does_not_matter(sc, full_run, tmp_path):
     e = _engine(sc, tmp_path / "c.sqlite")
     rng = random.Random(1)

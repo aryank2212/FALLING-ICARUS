@@ -9,6 +9,7 @@ from fastapi import HTTPException, Request
 
 from ...fusion.matcher import decide, score_event
 from ...ingest.node_protocol import NodeRejected
+from ...perception.vision_link import compare, load_cameras, process_keyframe
 from ..live_ingest import accept_live_event
 from . import RouteContext
 
@@ -38,19 +39,17 @@ def register(app: Any, ctx: RouteContext) -> None:
                 state.out.stations.append(st)
             state.world.events.append(ev)
             st_cal = next(s for s in state.out.stations if s.node_id == st.node_id)
+            v = None
+            if ev.image_crop_b64:   # keyframe: gated detection, then evidence for matching (perception/vision_link.py)
+                v = process_keyframe(ev, st_cal, state.world.events, state.world.tracks, load_cameras(state.data_dir / "cameras.json"),
+                                     detector=getattr(app.state, "vision_detector", None))
+                ev.image_crop_b64 = None   # keyframes are not kept in memory or written to the database
             cands = score_event(ev, st_cal, state.world.tracks, state.params)
             r = decide(ev, cands, state.params)
-            if ev.image_crop_b64:   # keyframe: gated detection and cross-modal check (perception/vision_link.py)
-                from ...perception.vision_link import load_cameras, process_keyframe
-                v = process_keyframe(ev, st_cal, state.world.events, state.world.tracks,
-                                     load_cameras(state.data_dir / "cameras.json"), r.icao24, state.params.c,
-                                     detector=getattr(app.state, "vision_detector", None))
-                if v:
-                    state.vision[ev.event_id] = v
-                    cm = v.get("crossmodal")
-                    if isinstance(cm, dict) and not cm.get("consistent"):
-                        r.notes.append("camera disagrees with the matched aircraft: " + "; ".join(cm.get("reasons", [])))
-                ev.image_crop_b64 = None   # keyframes are not kept in memory or written to the database
+            if v:
+                if cm := compare(ev, st_cal, state.world.tracks, r.icao24):
+                    v["crossmodal"] = cm
+                state.vision[ev.event_id] = v
             state.out.scored[ev.event_id] = (ev, cands)  # so decision-only replays keep live events
             state.out.results.append(r)
             state.refresh_derived()

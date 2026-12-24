@@ -187,6 +187,11 @@ jobs:
           nohup python tests/ui/live_server.py 8918 > /tmp/live.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8918/api/time && break; sleep 1; done
           node tests/ui/live.mjs
+      - name: Phone camera (stand-in detector, simulated aircraft)
+        run: |
+          nohup python tests/ui/camera_server.py 8921 > /tmp/camera.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8921/api/time && break; sleep 1; done
+          node tests/ui/camera.mjs
       - name: Operator tasks and the read-only demo
         run: |
           nohup python tests/ui/dead_node_server.py 8920 > /tmp/dead.log 2>&1 &

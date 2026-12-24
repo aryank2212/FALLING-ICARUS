@@ -151,7 +151,7 @@ evaluation.md, "Ablation").
 | 5 | Self-calibration | per-session significance test, plus a persistent per-node Bayesian clock belief for live nodes (`fusion/clock_prior.py`): over 14 synthetic 30-min sessions mean clock error 2.09 s per-session vs 1.37 s with priors (`skywatch clock-study`) |
 | 6 | Explainable reports | timeline, evidence table, hypotheses ruled out, open questions, source log |
 | 7 | Federated learning | prototype (`perception/federated.py`): nodes train the shared linear probe locally and send only weights; coordinate-wise trimmed mean. Synthetic: one weight-scaling attacker takes FedAvg to 0% accuracy, trimmed mean stays at 100% (`skywatch federated-demo`). No secure aggregation or differential privacy |
-| 8 | Cross-modal verification | wired end to end (`perception/vision_link.py`): a node keyframe is gated, run through RF-DETR (airborne classes only), and checked against the matched aircraft's bearing and range using `<data_dir>/cameras.json`; mismatches are noted on the event, results at `/api/vision`. Keyframes are dropped after processing |
+| 8 | Cross-modal verification | a node photo is gated, searched for aircraft with RF-DETR (whole frame plus overlapping tiles, `perception/rfdetr_tool.py`) and turned into evidence for matching (`fusion/crossmodal.py`): every aircraft is compared with where it was **when the photo was taken**. The effect is capped, so sound and ADS-B can overrule a camera. Needs a calibration, see [Cameras](#cameras) |
 
 ## Negative results worth keeping
 
@@ -176,3 +176,32 @@ CI runs `tests/ui/smoke.mjs` in a real browser with a fixture extension. It fail
 error, and is hermetic: map tiles are stubbed. `tests/ui/operator.mjs` walks through an
 operator's tasks and the read-only demo with every other host blocked.
 
+## Cameras
+
+A node may add one photo to an event: `image_crop_b64`, the whole camera view as a JPEG of at most 64 KB, and
+`image_t`, when it was taken. The phone page does this when "Also send one photo" is ticked (off by default).
+
+1. The event is stored and answered first. The photo waits in memory for the camera worker
+   (`vision_link.KeyframeWorker`), which runs the detector outside the dashboard lock, one photo per node per 10 s.
+2. Only the boxes, the time and the calibration are kept, as `camera` on the event. **The pixels are dropped**; they
+   never reach the disk, the database, a report or a language model. People in the photo are not reported.
+3. The event is decided again provisionally, and the final decision after the settle window includes the camera. A
+   photo that is examined after the final decision changes nothing.
+
+For each candidate the camera adds `ll_camera`, limited to +-3. A box where the aircraft should be supports it. An
+aircraft that should have been visible and was not found counts against it, mildly, because clouds hide aircraft, and
+not at all in the dark. A box that no ADS-B aircraft explains favours "unknown". `use_camera: false` switches it off.
+
+Calibration is `cameras.json` in the data directory:
+
+```bash
+skywatch camera set phone-1 --heading 210 --elevation 35 --hfov 66      # compass and level; assumes 8 degrees of error
+skywatch camera fit phone-1 --size 1920x1080 --hfov 66 \
+    --sun 412 220 2026-06-21T10:00:00Z --sun 980 180 2026-06-21T11:00:00Z  # where the sun was in two photos
+skywatch camera fit phone-1 --from-traffic --hfov 66                    # from detections and ADS-B, after 6 or more
+skywatch camera list
+```
+
+`fit` refuses when the sightings do not settle the question. Calibrate again after moving or turning the phone.
+Install the detector with `pip install 'skywatch[vision]'`; for a machine without internet, set
+`SKYWATCH_RFDETR_WEIGHTS` to a downloaded checkpoint. Measured results: [vision-evaluation.md](vision-evaluation.md).

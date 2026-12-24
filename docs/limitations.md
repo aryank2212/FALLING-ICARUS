@@ -87,18 +87,25 @@ Treat the benchmark's hidden-object and unknown-flag numbers as an upper bound.
   human context only.
 
 ## Vision
-- RF-DETR and Grounding DINO wrappers are implemented but optional and untested here
-  (they need torch and weights). COCO has no drone class. Fine-tuning is required.
-- Cross-modal checks use typical wingspans per class, so they are good for 3x sanity
-  checks, not measurement.
+- A phone camera rarely sees the aircraft that was heard. With a 66 degree lens at 1920 px a jet at 3 km is about
+  17 px wide, and below roughly 10 px it is not found. In simulation a fixed camera had the source in view in about one event in nine
+  and did not change overall matching accuracy ([vision-evaluation.md](vision-evaluation.md)).
+- RF-DETR knows "airplane" but not "helicopter" or "drone": more than half of real helicopters were missed, and drones
+  were not tested. A distant aircraft is sometimes called a bird.
+- No photo from a real node has been through this. Detection was measured on ordinary photos, the distance test uses real
+  aircraft shrunk onto a plain sky, and the effect on matching is simulated.
+- The calibration assumes a fixed camera and an undistorted picture. Wide-angle lenses bend straight lines at the edges.
+- Sizes come from typical wingspans per ADS-B category, so they are good for 3x sanity checks, not measurement.
+- Grounding DINO is wrapped but has not been run here.
 
 ## Photo OSINT
 - Visual geolocation needs a vision brain (Gemini, or a local VL model via Ollama). The offline scripted
   brain only audits metadata and produces the cleaned copy.
 - The scene gate (public vs private) relies on the model's own classification. It is enforced
   thereafter, but a wrong first call is possible.
-- Face blurring uses YuNet plus a mirrored pass and a 2x pass for small images; it still misses some profiles and tiny or occluded faces, and no recall number on real photos exists yet. Optional person blur (--people heads|full) needs OpenCV 4 (HOG) or the vision extra. Check a privacy-cleaned
-  image before sharing it; add manual regions as needed.
+- Face blurring covers about 95% of labelled faces in real photos, so about one in twenty is missed: mostly profiles, tiny or
+  covered faces. It also blurs some things that are not faces, which can hide a sign. Optional person blur (--people
+  heads|full) needs OpenCV 4 (HOG) or the vision extra. Check a cleaned image before sharing it; add regions as needed.
 - Nominatim and Overpass are free shared services with strict rate limits; heavy use needs your own instance.
 
 ## Verification desk (infrastructure and media OSINT)

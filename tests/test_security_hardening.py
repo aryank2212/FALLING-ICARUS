@@ -344,7 +344,8 @@ def test_only_known_modules_touch_the_network():
 
     import skywatch
     root = Path(skywatch.__file__).parent
-    allowed = {"alerts.py", "agent/brain.py", "agent/tools/base.py", "agent/tools/web.py", "ingest/adsb.py", "osint/infra.py", "osint/fetch.py"}
+    allowed = {"alerts.py", "agent/brain.py", "agent/tools/base.py", "agent/tools/web.py", "ingest/adsb.py", "osint/infra.py", "osint/fetch.py",
+               "eval/vision_eval.py"}   # started by hand; two fixed https hosts, no redirects
     net = {"httpx", "requests", "aiohttp", "urllib3", "socket", "ssl", "http.client", "urllib.request", "ftplib", "smtplib"}
     found = set()
     for f in root.rglob("*.py"):

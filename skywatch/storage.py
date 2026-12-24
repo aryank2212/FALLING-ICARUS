@@ -155,6 +155,9 @@ class Store:
             db.execute("INSERT OR IGNORE INTO events (event_id, node_id, t_obs, json, received_at, digest) VALUES (?,?,?,?,?,?)",
                        (ev.event_id, ev.node_id, ev.t_obs, json.dumps(ev.to_dict()), now, digest))
 
+    def update_event(self, ev: Any) -> None:
+        self._write("UPDATE events SET json = ? WHERE event_id = ?", (json.dumps(ev.to_dict()), ev.event_id))
+
     def event_by_digest(self, digest: str) -> str | None:
         r = self._all("SELECT event_id FROM events WHERE digest = ?", (digest,))
         return r[0][0] if r else None
