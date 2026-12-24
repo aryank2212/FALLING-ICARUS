@@ -33,9 +33,9 @@ cd firmware/esp32-node
 cp include/config.example.h include/config.h     # git-ignored: holds your Wi-Fi and node key
 ```
 
-Edit `config.h`: Wi-Fi, the server URL, `NODE_ID`, a long random `NODE_KEY`, and the node's fixed
-position. On the server, add the same pair to `SKYWATCH_NODE_KEYS` (for example
-`SKYWATCH_NODE_KEYS=esp32-1:<the same key>`). Unsigned events are refused unless the server sets
+Edit `config.h`: Wi-Fi, the server URL, `NODE_ID`, `NODE_KEY`, and the node's fixed
+position. The server makes the key: `skywatch nodes add esp32-1 --lat <lat> --lon <lon>`. To change it
+later, run `skywatch nodes rotate esp32-1` and flash the new key within the grace period (24 h). Unsigned events are refused unless the server sets
 `SKYWATCH_ALLOW_UNSIGNED=1`.
 
 ## Build and flash

@@ -4,9 +4,9 @@ Endpoints
   GET  /                      dashboard (map, timeline, incidents, reports, replay)
   GET  /node                  phone sensor node (mic + GPS in the browser)
   GET  /api/time              server clock, for node time sync
-  GET  /api/state             everything the UI draws
+  GET  /api/state             everything the UI draws (live mode: the last ?hours=, 2 by default)
   POST /api/fusion/rerun      replay with new parameters (decision-only params are instant)
-  POST /api/investigate/{id}  run the agent on an incident
+  POST /api/investigate/{id}  queue an agent run; answers with the report if it is quick, else 202 and a job
   GET  /api/reports/{id}      fetch a report (json; ?format=md for markdown)
   POST /api/feedback          confirm / reject / annotate (logged; never auto-applied)
   GET  /api/feedback/suggest  threshold suggestion from analyst labels
@@ -31,15 +31,17 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
 from ..agent.brain import make_brain
-from ..agent.integrity import key_id, load_or_create_key, public_b64, sign_report, verify_report
-from ..agent.investigator import investigate_incident
-from ..fusion.anomaly import build_incidents
+from ..agent.integrity import key_id, load_or_create_key, public_b64, verify_report
+from ..fusion.anomaly import IncidentIds, build_incidents
 from ..fusion.chaining import build_chains
 from ..fusion.feedback import FeedbackLog, suggest_unknown_threshold
 from ..fusion.matcher import FusionParams, decide, score_event
 from ..ingest.node_protocol import NodeGateway, NodeRejected
+from ..live import LiveEngine
 from ..pipeline import FusionOutput, redecide, run_fusion
 from ..storage import Store
+from .jobs import InvestigationJobs, dump, write_atomic
+from .live_ingest import accept_live_event
 
 STATIC = Path(__file__).parent / "static"
 DECISION_ONLY = {"null_prior", "unknown_threshold", "noise_threshold", "noise_override_posterior", "one_to_one", "temperature", "joint_weight"}
@@ -58,46 +60,89 @@ class State:
         self.live = getattr(world, "name", None) == "live"
         from ..alerts import AlertConfig, Alerter
         self.alerter = Alerter(AlertConfig.from_env(), data_dir / "alerts.jsonl")
-        if self.live:  # a restart must not lose what the phones heard
+        if self.live:  # a restart must not lose the nodes; the live engine brings back their events
             known = {s.node_id for s in world.stations}
             world.stations.extend(s for s in self.store.stations() if s.node_id not in known)
-            seen = {e.event_id for e in world.events}
-            world.events.extend(e for e in self.store.events() if e.event_id not in seen)
         # per-installation Ed25519 key for signing agent reports (git-ignored data dir, 0600)
         self.signing_key = load_or_create_key(data_dir / "keys" / "report_signing.pem")
         self.public_key_b64 = public_b64(self.signing_key.public_key())
         self.lock = threading.RLock()
         self.auto: Any = None               # live auto-investigation queue (dashboard/autoinvest.py)
         self.vision: dict[str, Any] = {}   # event_id -> keyframe result (perception/vision_link.py)
-        self.gateway = NodeGateway(stations={s.node_id: s for s in world.stations})
+        self.gateway = NodeGateway(stations={s.node_id: s for s in world.stations}, data_dir=data_dir)
         self.weather = (getattr(world, "context", None) or {}).get("weather")
         self.params = params.with_weather(self.weather)   # live node events are scored with it too
         # persistent clock beliefs for real nodes; never for synthetic replays (node ids repeat across scenarios)
         from ..fusion.clock_prior import ClockPriors
         self.clock_priors = ClockPriors(data_dir / "calibration.json" if self.live else None)
-        self.out: FusionOutput = run_fusion(world.stations, world.tracks, world.events, params, weather=self.weather,
-                                            initial_offsets=self.clock_priors.initial_offsets())
-        if self.live and self.out.clock_evidence:
-            self.clock_priors.observe(self.out.clock_evidence)
-            self.clock_priors.save()
+        # live events go through the engine below, one at a time; only a replay is fused as a whole
+        self.out: FusionOutput = run_fusion(world.stations, world.tracks, [] if self.live else world.events, params,
+                                            weather=self.weather, initial_offsets=self.clock_priors.initial_offsets())
         self.status: dict[str, str] = {}  # incident anchor event id -> confirmed | rejected
+        self.notes: dict[str, list[str]] = {}
         for e in self.feedback.entries():
             if e.get("verdict") in ("confirm", "reject"):
                 self.status[e["anchor"]] = "confirmed" if e["verdict"] == "confirm" else "rejected"
+            if e.get("note"):
+                self.notes.setdefault(e["anchor"], []).append(e["note"])
+        self.revision = 0
+        self.incident_ids = IncidentIds()
+        self.engine: LiveEngine | None = None
+        if self.live:
+            self.engine = LiveEngine(world, self.out, self.store, self.lock, self.params, on_incident=self._live_incident,
+                                     clock_priors=self.clock_priors, status_of=self.status, notes_of=self.notes)
+            self.engine.boot()
+            self.params = self.engine.params
+        self.unstored: dict[str, Any] = {}  # payload digest -> verified event the database could not take (live_ingest.py)
+        self.jobs: Any = None               # investigation queue (dashboard/jobs.py), set by create_app
+
+    def touch(self) -> None:
+        self.revision += 1
+
+    def _live_incident(self, inc: Any) -> None:
+        self.alerter.consider([inc], True)
+
+    def live_tick(self) -> None:
+        """Slower follow-up work for the live engine: undelivered alerts, and incidents whose evidence is complete."""
+        assert self.engine is not None
+        self.alerter.retry_failed()
+        if self.auto is not None and self.auto.cfg.enabled:
+            with self.lock:
+                closed = self.engine.closed_incidents()
+            self.auto.consider(closed, True)
+
+    def find_incident(self, incident_id: str) -> Any:
+        if self.engine is not None:
+            return self.engine.find_incident(incident_id)
+        return next((i for i in self.out.incidents if i.incident_id == incident_id), None)
+
+    def snapshot(self, inc: Any) -> tuple[FusionOutput, Any]:
+        return self.engine.snapshot(inc) if self.engine is not None else (self.out, self.world)
+
+    def save_report(self, anchor: str, signed: dict[str, Any], md: str) -> None:
+        with self.lock:
+            self.store.put_report(anchor, signed, md)
+            write_atomic(self.report_path(anchor, "md"), md)
+            write_atomic(self.report_path(anchor), dump(signed))
+            self.report_path(anchor, "verdict.json").unlink(missing_ok=True)   # a new report starts without a verdict
 
     def refresh_derived(self) -> None:
+        self.touch()
+        if self.engine is not None:   # maintained event by event; only the analyst's input can change here
+            self.engine.analyst_changed()
+            return
         o = self.out
         ev = {e.event_id: e for e in self.world.events}
         st = {s.node_id: s for s in o.stations}
         o.incidents = build_incidents(o.results, ev, st)
+        self.incident_ids.assign(o.incidents)
         tr = {t.icao24: t for t in self.world.tracks}
         o.chains = build_chains(o.results, tr, o.stations, o.params)
         for inc in o.incidents:
             inc.status = self.status.get(inc.event_ids[0], "open")
+            inc.analyst_notes = list(self.notes.get(inc.event_ids[0], []))
         self.store.upsert_incidents(o.incidents)
         self.alerter.consider(o.incidents, self.live)
-        if self.auto is not None:
-            self.auto.consider(o.incidents, self.live)
 
     def report_path(self, anchor: str, ext: str = "json") -> Path:  # ext: json | md | verdict.json
         safe = "".join(c for c in anchor if c.isalnum() or c in "-_")
@@ -110,7 +155,7 @@ def _is_image(data: bytes) -> bool:
 
 
 def _incident(state: State, incident_id: str):
-    inc = next((i for i in state.out.incidents if i.incident_id == incident_id), None)
+    inc = state.find_incident(incident_id)
     if inc is None:
         raise HTTPException(404, f"no incident {incident_id}")
     return inc
@@ -125,12 +170,16 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
     state.refresh_derived()
     app = FastAPI(title="SKYWATCH", docs_url="/api/docs")
     app.state.sky = state
+    from starlette.middleware.gzip import GZipMiddleware
+    app.add_middleware(GZipMiddleware, minimum_size=2000, compresslevel=3)   # live mode reloads a few MB of JSON regularly
     if auth is None:
         auth = os.environ.get("SKYWATCH_AUTH", "") == "1"
-    install(app, Security(state.data_dir, auth))
+    install(app, Security(state.data_dir, auth, signing_key=state.signing_key))
     from .autoinvest import AutoConfig, AutoInvestigator
+    state.jobs = InvestigationJobs(state, brain_kind)
     state.auto = AutoInvestigator(state, brain_kind, AutoConfig.from_env())
-    state.auto.consider(state.out.incidents, state.live)
+    if state.engine is not None:
+        state.auto.consider(state.engine.closed_incidents(), True)
 
     @app.get("/")
     def index() -> FileResponse:
@@ -145,7 +194,10 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
         return {"t": time.time()}
 
     @app.get("/api/state")
-    def get_state() -> JSONResponse:
+    def get_state(hours: float | None = None) -> JSONResponse:
+        if state.engine is not None:
+            from .live_ingest import live_state
+            return JSONResponse(live_state(state, 2.0 if hours is None else hours))
         with state.lock:
             o = state.out
             reports = {p.stem for p in (state.data_dir / "reports").glob("*.json")}
@@ -162,10 +214,18 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
 
     @app.post("/api/fusion/rerun")
     async def rerun(req: Request) -> dict[str, Any]:
-        body = await req.json()
+        body = await _body(req, 100_000)
         allowed = {f.name for f in fields(FusionParams)}
+        if state.engine is not None:
+            from starlette.concurrency import run_in_threadpool
+
+            from .live_ingest import live_rerun
+            return await run_in_threadpool(live_rerun, state, body, DECISION_ONLY)
         with state.lock:
             cur = state.out.params.to_dict()
+            for k, v in body.items():
+                if isinstance(cur.get(k), (bool, int, float)) and (not isinstance(v, (bool, int, float)) or not abs(v) < 1e12):
+                    raise HTTPException(400, f"'{k}' must be a finite number")
             # only real changes count, so resending unchanged sliders keeps the instant path
             changes = {k: v for k, v in body.items() if k in allowed and not isinstance(cur.get(k), dict)
                        and v != cur.get(k)}
@@ -189,24 +249,21 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
                     "counts": {s: sum(r.status == s for r in state.out.results) for s in ("matched", "unknown", "noise")}}
 
     @app.post("/api/investigate/{incident_id}")
-    def investigate(incident_id: str) -> dict[str, Any]:
+    def investigate(incident_id: str, wait: float = 10.0) -> JSONResponse:
+        """Answers 200 with the signed report if it is ready within ``wait`` seconds (at most 25, below any
+        common proxy timeout), otherwise 202 with the job to follow at ``/api/jobs/{job_id}``."""
         with state.lock:
             inc = _incident(state, incident_id)
-            out, world = state.out, state.world
         try:
-            brain = make_brain(brain_kind)
+            make_brain(brain_kind)   # a missing key is the caller's problem now, not a failed job later
         except RuntimeError as e:
             raise HTTPException(400, str(e)) from e
-        rep = investigate_incident(inc, out, world, brain=brain)
-        d = sign_report(rep.to_dict(), state.signing_key)
-        rep.signed_at, rep.signature = d["signed_at"], d["signature"]
-        state.report_path(inc.event_ids[0]).write_text(json.dumps(d, default=str))
-        state.report_path(inc.event_ids[0], "md").write_text(rep.markdown())
-        state.store.put_report(inc.event_ids[0], d, rep.markdown())
-        verdict_file = state.report_path(inc.event_ids[0], "verdict.json")
-        if verdict_file.exists():  # a new report starts without a verdict
-            verdict_file.unlink()
-        return d
+        job = state.jobs.wait(state.jobs.submit(inc), min(max(wait, 0.0), 25.0))
+        if job["state"] == "failed":
+            raise HTTPException(502, f"investigation failed: {job['error']}")
+        if job["state"] != "done":
+            return JSONResponse(job, status_code=202, headers={"Location": f"/api/jobs/{job['job_id']}"})
+        return JSONResponse(json.loads(state.report_path(inc.event_ids[0]).read_text()))
 
     @app.get("/api/reports/{incident_id}", response_model=None)
     def get_report(incident_id: str, format: str = "json") -> JSONResponse | PlainTextResponse:
@@ -236,7 +293,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
 
     @app.post("/api/feedback")
     async def feedback(req: Request) -> dict[str, Any]:
-        b = await req.json()
+        b = await _body(req, 100_000)
         verdict = b.get("verdict")
         if verdict not in ("confirm", "reject", "annotate"):
             raise HTTPException(400, "verdict must be confirm | reject | annotate")
@@ -252,7 +309,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
             if verdict in ("confirm", "reject"):
                 state.status[anchor] = "confirmed" if verdict == "confirm" else "rejected"
             if note:
-                inc.analyst_notes.append(note)
+                state.notes.setdefault(anchor, []).append(note)
             state.refresh_derived()
             if verdict != "annotate" and state.report_path(anchor).exists():
                 # never edit the signed report: the human decision lives in a sidecar file
@@ -269,7 +326,6 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
 
     async def _upload(req: Request) -> tuple[dict[str, Any], Path, Any]:
         import base64
-        import binascii
         import hashlib
 
         from ..agent.photo import PhotoSettings
@@ -279,7 +335,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
         try:
             b = json.loads(raw)
             data = base64.b64decode(str(b.get("image_b64", "")).split(",")[-1], validate=True)
-        except (json.JSONDecodeError, binascii.Error, ValueError):
+        except (AttributeError, RecursionError, ValueError):
             raise HTTPException(400, "send JSON with image_b64") from None
         if not _is_image(data):
             raise HTTPException(415, "JPEG, PNG or WebP only")
@@ -351,7 +407,7 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
             raise HTTPException(413, "request too large")
         try:
             b = json.loads(raw)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             raise HTTPException(400, "invalid JSON") from None
         if not isinstance(b, dict):
             raise HTTPException(400, "expected a JSON object")
@@ -477,8 +533,11 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
             raise HTTPException(413, "payload too large")
         try:
             payload = json.loads(raw)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             raise HTTPException(400, "invalid JSON") from None
+        if state.engine is not None:
+            from starlette.concurrency import run_in_threadpool
+            return await run_in_threadpool(accept_live_event, state, payload, getattr(app.state, "vision_detector", None))
         with state.lock:
             try:
                 ev, st = state.gateway.verify(payload)
@@ -488,8 +547,6 @@ def create_app(world: Any, params: FusionParams | None = None, data_dir: str | P
                 state.world.stations.append(st)
                 state.out.stations.append(st)
             state.world.events.append(ev)
-            if state.live:
-                state.store.add_event(ev, st)
             st_cal = next(s for s in state.out.stations if s.node_id == st.node_id)
             cands = score_event(ev, st_cal, state.world.tracks, state.params)
             r = decide(ev, cands, state.params)

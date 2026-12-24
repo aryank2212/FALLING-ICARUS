@@ -16,9 +16,9 @@ import argparse
 import json
 import os
 import sys
-import threading
 import time
 from pathlib import Path
+from typing import Any
 
 
 def _load_dotenv(path: str = ".env") -> None:
@@ -76,6 +76,12 @@ def _serve(world, a: argparse.Namespace) -> int:
         load_or_create_token(Path(a.data_dir))
         print(f"analyst login required; token in {src}")
     if getattr(a, "live", False):
+        engine = app.state.sky.engine
+        if engine.params_version is not None:
+            if a.params:   # asked for on the command line: that wins over what was applied in the dashboard
+                engine.set_params(_params(a.params))
+                app.state.sky.params = engine.params
+            print(f"[live] fusion parameters: version {engine.params_version} from the database")
         _start_live_adsb(app, a)
     kw = {}
     if a.ssl_cert and a.ssl_key:
@@ -88,28 +94,26 @@ def _serve(world, a: argparse.Namespace) -> int:
 
 def _start_live_adsb(app, a: argparse.Namespace) -> None:
     from .ingest.adsb import AdsbPoller, AdsbStore
+    from .ingest.live_adsb import AdsbIngester
     state = app.state.sky
     store = AdsbStore(os.environ.get("SKYWATCH_DB", "data/runtime/skywatch.sqlite"))
-    poller = AdsbPoller(a.lat, a.lon, a.radius_km)
-
-    def loop() -> None:
-        while True:
-            try:
-                store.add(poller.poll())
-                with state.lock:
-                    state.world.tracks[:] = store.tracks(time.time() - 7200, time.time() + 60)
-            except Exception as e:  # keep the poller alive; log and back off
-                print(f"[adsb] {type(e).__name__}: {e}")
-                time.sleep(30)
-    threading.Thread(target=loop, daemon=True).start()
-    print(f"[adsb] live polling {poller.provider} around {a.lat:.3f},{a.lon:.3f} r={a.radius_km} km")
+    ingester = AdsbIngester(state.engine, AdsbPoller(a.lat, a.lon, a.radius_km), store)
+    state.engine.attach_adsb(store)
+    state.engine.start(state.live_tick)
+    ingester.start()
+    print(f"[adsb] live polling {ingester.primary} around {a.lat:.3f},{a.lon:.3f} r={a.radius_km} km"
+          + (f"; {ingester.fallback} if it stops answering" if ingester.fallback else ""))
 
 
 def cmd_serve(a: argparse.Namespace) -> int:
-    if a.live and not (a.session or a.scenario):
+    if a.live:
         from .ingest.replay import Session
         from .models import Station
-        world = Session([Station("home", a.lat, a.lon)], [], [], {}, "live")
+        stations = [Station("home", a.lat, a.lon)]
+        if a.session or a.scenario:
+            stations = _world(a).stations   # live mode records its own events: only the node positions carry over
+            print(f"live mode: using the {len(stations)} node positions from the recording, not its events")
+        world: Any = Session(stations, [], [], {}, "live")
     else:
         world = _world(a)
     return _serve(world, a)
@@ -153,7 +157,7 @@ def cmd_investigate(a: argparse.Namespace) -> int:
         print("no incidents")
         return 0
     inc = next((i for i in out.incidents if i.incident_id == a.incident), out.incidents[0])
-    rep = investigate_incident(inc, out, w, brain=make_brain(a.brain), offline=not a.online)
+    rep = investigate_incident(inc, out, w, brain=make_brain(a.brain), offline=not a.online, record=a.record)
     print(rep.markdown())
     return 0
 
@@ -348,6 +352,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--brain")
     p.add_argument("--params")
     p.add_argument("--online", action="store_true", help="let tools call public APIs (default: offline context)")
+    p.add_argument("--record", metavar="FILE", help="save a transcript that `skywatch replay-case` can re-run offline")
     p.set_defaults(fn=cmd_investigate)
 
     p = sub.add_parser("eval", help="benchmark on synthetic dev/test seeds")

@@ -1,8 +1,13 @@
+import os
+
 import pytest
 
 from skywatch.geo import destination
 from skywatch.models import Station, Track, TrackPoint
 from skywatch.sim.synthetic import generate
+
+# Without login the dashboard only answers to local host names (DNS-rebinding defence); this is TestClient's.
+os.environ.setdefault("SKYWATCH_ALLOWED_HOSTS", "testserver")
 
 
 def straight_track(icao, lat0, lon0, heading, speed, alt, t_mid, cpa_offset_m=0.0, category="A3", span=400, step=2):

@@ -43,7 +43,7 @@ flowchart LR
    It sends time (synced to the server, NTP-style), GPS and 8 band levels or class
    probabilities, signed with its key. Raw audio stays on the node.
 2. **Verify.** `NodeGateway` checks signature, timestamp window, nonce, sequence, position
-   fence and schema.
+   fence and schema. Keys can be rotated and revoked while it runs (`skywatch nodes`).
 3. **Classify.** If the node sent only band levels, the server's heuristic classifier turns
    them into class probabilities. Recordings go through PANNs when installed.
 4. **Score.** For each ADS-B track near that time, `score_candidate`:
@@ -65,8 +65,48 @@ flowchart LR
    calls read-only tools, every result is logged as a graded source and wrapped as
    untrusted data, and it submits a report. The loop rejects reports without alternatives
    or with fewer than 3 evidence tools, and strips uncited claims.
+   Lookups requested in the same turn run in parallel when the tools are read-only, and
+   a per-case budget (turns, tool calls, wall-clock time) bounds every investigation.
 9. **Review.** The analyst sees the report with clickable sources and confirms, rejects
    or annotates. Feedback produces threshold *suggestions* only.
+
+## Live mode
+
+`skywatch serve --live` runs the same fusion one event at a time (`skywatch/live.py`), with a fixed amount of work per
+event and nothing lost on a restart.
+
+1. **Accept.** The event is committed to SQLite, then answered. If the answer gets lost, the phone sends the same signed
+   bytes again and gets the stored result; if the event could not be stored it gets a 503 and retries (for up to 115 s).
+2. **Provisional decision** at once, for the map.
+3. **Final decision** 135 s after the sound (`SKYWATCH_SETTLE_S`): the gateway accepts events up to 120 s late, and by then
+   the ADS-B track around the event is complete. Events are finalised in time order, so arrival order does not matter and
+   the result equals batch fusion with the same parameters and clock offsets (`tests/test_live_engine.py`). The optional
+   cross-event modes (one-to-one, joint) look at events within 5 minutes only, so they can differ from batch.
+4. **Chains and incidents** grow from final decisions only. An incident gets a permanent ID (`INC-20261223-0007`) and never
+   merges or renumbers. The automatic agent queue gets it once it is closed; alerts go out as soon as it is final, and an
+   undelivered alert is sent again (10 tries, 1 min to 1 h apart).
+
+**Coverage.** Every ADS-B poll is logged, failures included. If there was a gap of more than 60 s around the time of a
+sound, or far fewer aircraft than usual at that hour (under 30% of the week's median), an event that matches nothing is
+`unscored`, not `unknown`: it is listed but never becomes an incident or an alert. After three failed polls the poller
+switches to a second keyless provider (`ADSB_FALLBACK`; it receives the same coordinates and radius as the first), and
+retries the first choice every 10 minutes.
+
+**Parameters.** In live mode Replay previews what other settings would have decided. "Use for new events" stores them as a
+new version used from then on; earlier decisions keep the version they were made with.
+
+**Investigations** run in a background queue (`dashboard/jobs.py`). `POST /api/investigate/{id}` answers with the report if
+it is ready within 10 s, otherwise with 202 and a job. Unfinished live jobs resume after a restart.
+
+Cost per event on synthetic data (`skywatch live-bench`, 24 h, 3,343 events, median, 4-core cloud VM): 7 ms on arrival and
+11 ms for the final decision, the same in the first and last four hours.
+
+| setting | default | meaning |
+|---|---|---|
+| `SKYWATCH_SETTLE_S` | 135 | seconds before a decision is final |
+| `SKYWATCH_LIVE_HOURS` | 24 | hours kept in memory; everything stays in the database |
+| `ADSB_FALLBACK` | the other keyless provider | `none` to never ask a second service |
+| `SKYWATCH_RETENTION_DAYS` | unset (keep all) | delete older ADS-B positions, except around incidents |
 
 ## Why sound-delay correction matters
 A jet at 10 km slant range is heard about 29 s late, and in that time it has flown about 7 km.
@@ -82,7 +122,8 @@ evaluation.md, "Ablation").
 | `skywatch/ingest/` | ADS-B poller/store/recorder, signed node protocol, WAV event extraction, replay sessions |
 | `skywatch/perception/` | audio classifier (PANNs / heuristic), RF-DETR, Grounding DINO, trigger gate |
 | `skywatch/fusion/` | sound delay, matcher, chaining, anomaly triage, calibration, GNSS monitor, TDOA, cross-modal, feedback |
-| `skywatch/pipeline.py` | runs fusion end-to-end; `redecide` for instant replay |
+| `skywatch/pipeline.py` | runs fusion end-to-end over a whole session; `redecide` for instant replay |
+| `skywatch/live.py` | the live engine: one event at a time, final after a settle window, resumes from `storage.py` |
 | `skywatch/agent/` | Brain backends, investigation loop, tools, sanitizer, claim graph, report contract |
 | `skywatch/dashboard/` | FastAPI API + single-page dashboard + phone node page |
 | `skywatch/sim/` | synthetic scenario generator (digital twin, feature level) |

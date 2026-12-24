@@ -26,6 +26,7 @@ from ..imaging.clean import blur_boxes, detect_faces, enhance, privacy_clean, sa
 from ..imaging.core import Metadata, fit, load, to_jpeg_b64
 from ..imaging.sun import solar_position
 from .brain import Brain, BrainTurn, ToolCall, make_brain
+from .budget import Budget
 from .investigator import MAX_STEPS, run_loop
 from .memory import ClaimGraph
 from .report import SUBMIT_REPORT_SPEC, Report
@@ -233,13 +234,15 @@ def photo_tools() -> Registry:
            "x1": {"type": "number", "minimum": 0, "maximum": 1}, "y1": {"type": "number", "minimum": 0, "maximum": 1}}
     lat = {"type": "number", "minimum": -90, "maximum": 90}
     lon = {"type": "number", "minimum": -180, "maximum": 180}
+    # Not parallel-safe, so they run alone and in order: declare_scene sets the scene gate, image_select and
+    # image_clean write numbered files, geocode_search keeps Nominatim's one-request-per-second pace.
     for t in [
         Tool("declare_scene", "Call FIRST. Classify the scene. Public scenes unlock location tools; private homes/interiors "
              "lock them permanently and switch to a privacy audit.",
              obj({"scene": {"type": "string", "enum": SCENES}, "rationale": {"type": "string"}}, ["scene", "rationale"]),
              declare_scene, "E"),
         Tool("image_metadata", "File metadata: size, EXIF (time, device), and GPS if present and the scene is public.",
-             obj({}, []), image_metadata, "D"),
+             obj({}, []), image_metadata, "D", parallel_safe=True),
         Tool("image_select", "Crop and zoom into a region (normalised 0-1 coordinates, origin top-left) to read signs, text, "
              "landmarks, plates of architecture. Optional enhance: text | lowlight | denoise. Returns the zoomed image.",
              obj({**box, "enhance_mode": {"type": "string", "enum": ["none", "text", "lowlight", "denoise"]},
@@ -253,11 +256,13 @@ def photo_tools() -> Registry:
              obj({"query": {"type": "string"}, "country_code": {"type": "string"}}, ["query"]), geocode_search, "C"),
         Tool("osm_name_search", "Find OSM features whose name matches, around a candidate point (verify a hypothesis). Public scenes only.",
              obj({"name": {"type": "string"}, "lat": lat, "lon": lon,
-                  "radius_m": {"type": "number", "minimum": 50, "maximum": 20000}}, ["name", "lat", "lon"]), osm_name_search, "C"),
+                  "radius_m": {"type": "number", "minimum": 50, "maximum": 20000}}, ["name", "lat", "lon"]), osm_name_search, "C",
+             parallel_safe=True),
         Tool("sun_position", "Sun azimuth/elevation and shadow direction/length for a place and UTC time (ISO 8601).",
-             obj({"lat": lat, "lon": lon, "utc_time": {"type": "string"}}, ["lat", "lon", "utc_time"]), sun_position, "A"),
+             obj({"lat": lat, "lon": lon, "utc_time": {"type": "string"}}, ["lat", "lon", "utc_time"]), sun_position, "A",
+             parallel_safe=True),
         Tool("weather", "Historical weather at a point and unix time (cloud, wind, rain) to test a claimed date.",
-             obj({"lat": lat, "lon": lon, "t": {"type": "number"}}, ["lat", "lon", "t"]), weather_tool, "B"),
+             obj({"lat": lat, "lon": lon, "t": {"type": "number"}}, ["lat", "lon", "t"]), weather_tool, "B", parallel_safe=True),
     ]:
         reg.add(t)
     return reg
@@ -379,7 +384,8 @@ def open_case(path: str | Path, texts: list[str] | None = None, out_dir: str | P
 
 def investigate_photo(path: str | Path, texts: list[str] | None = None, brain: Brain | None = None,
                       offline: bool = False, out_dir: str | Path | None = None, max_steps: int = MAX_STEPS,
-                      settings: PhotoSettings | None = None, signing_key: Any = None) -> Report:
+                      settings: PhotoSettings | None = None, signing_key: Any = None,
+                      budget: Budget | None = None) -> Report:
     t0 = time.time()
     case = open_case(path, texts, out_dir, settings)
     brain = brain or make_brain()
@@ -432,4 +438,4 @@ def investigate_photo(path: str | Path, texts: list[str] | None = None, brain: B
         return rep
 
     return run_loop(f"PHOTO-{case.metadata.sha256[:8]}", PHOTO_SYSTEM_PROMPT, history, photo_tools(), ctx, graph,
-                    brain, PHOTO_REPORT_SPEC, validate_photo, fallback, max_steps, t0, extras)
+                    brain, PHOTO_REPORT_SPEC, validate_photo, fallback, max_steps, t0, extras, budget=budget)

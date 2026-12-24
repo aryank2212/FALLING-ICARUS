@@ -1,0 +1,15 @@
+version: 2
+updates:
+  - package-ecosystem: uv         # updates pyproject.toml and uv.lock together
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      python: {patterns: ["*"], update-types: [minor, patch]}   # one PR for routine bumps
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      actions: {patterns: ["*"]}
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly}

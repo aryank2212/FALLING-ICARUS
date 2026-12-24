@@ -34,12 +34,17 @@ Everything that crosses a boundary is data. Nothing that crosses a boundary is a
 
 Mitigations (`ingest/node_protocol.py`):
 - HMAC-SHA256 per-node keys over canonical JSON; constant-time compare. Unsigned events are rejected unless `SKYWATCH_ALLOW_UNSIGNED=1` (local demos only).
-- Replay defences: ±120 s timestamp window, nonce cache, strictly increasing sequence numbers.
+- Keys are managed with `skywatch nodes add | rotate | revoke` (`ingest/node_keys.py`, a 0600 file). A rotated key keeps working for a
+  grace period (24 h by default); a revocation applies to the next event, without a restart. A damaged key file refuses every
+  event instead of falling back to older keys. The placeholder key that `.env.example` used to contain is refused.
+- Replay defences: ±120 s timestamp window, nonce cache, and a 64-wide sequence window per node and key that is stored on disk, so a
+  restart does not reopen it. A rejected event changes no state.
+- Flooding: at most 60 accepted events a minute per node (an honest node sends at most 20), plus a per-address limit.
 - Position fence: a node that "moves" more than 500 m from its first registered position is rejected.
 - Strict schema: probabilities must lie in [0,1] and sum to ~1, classes must be known, payloads and image crops are size-capped.
 - Physics as a second line: a node reporting events that no neighbour corroborates and that never match ADS-B shows up in `node_health` as a low matched fraction. The agent is told to treat single-node detections as weak.
 
-Residual risk: a stolen node key lets an attacker sign plausible events from that node's location. Rotate keys; corroboration across independent nodes is the real defence. Trust-on-first-use registration means the *first* position a new node reports is believed. Pre-register stations for anything serious.
+Residual risk: a stolen node key lets an attacker sign plausible events from that node's location. Rotate keys; corroboration across independent nodes is the real defence. Without `--lat/--lon` on `skywatch nodes add`, the *first* position a new node reports is believed. Pin positions for anything serious. Node keys are stored in plain text because HMAC needs them; anyone who can read the data directory can sign events.
 
 ### 2. Poisoned or adversarial audio
 *Goal: make the classifier report "drone" for a speaker playing drone sounds, or "bird" for a real drone.*
@@ -70,21 +75,28 @@ Mitigations (`agent/sanitize.py`, `agent/investigator.py`, `agent/report.py`):
 - **Capability limits matter most.** The agent's tools are read-only. No tool moves a sensor, sends a message, writes files outside the report store, or reaches a host off the allowlist (`agent/tools/base.py: ALLOWED_HOSTS`). Redirects are not followed.
 - Tool arguments are schema-validated, and unknown tools are refused.
 - Citations are enforced in code: a claim citing a non-existent source is dropped and listed under "rejected". The agent cannot cite its way out of the source log.
-- Step budget (20), and a fail-closed minimal report if the brain errors or never submits.
+- Per-case budget (`agent/budget.py`): 20 brain turns, 40 tool calls, 600 s per case and 60 s per tool call by
+  default. When it runs out the brain gets one final turn in which only its report is accepted, then the
+  fail-closed minimal report applies, as it does if the brain errors or never submits. Only read-only tools run
+  in parallel, results are logged in request order, and at most 2 requests go to a public API host at once.
 
 Residual risk: an injection that slips past the regex can still bias the model's *reasoning* within the cited evidence. The human reviewer and the visible source log are the backstop. Tests: `tests/test_agent.py::test_prompt_injection_in_tool_data_is_flagged`, `test_uncited_report_is_bounced_then_stripped`, `test_unknown_tools_and_bad_args_are_refused`.
 
 **Red team in CI (`skywatch redteam --e2e`, `skywatch/agent/redteam/`).** The detector also looks at normalised views of
 each string (NFKC, homoglyphs folded to Latin, spacing and punctuation squashed, reversed text, decoded base64) and knows
 chat-template tokens, model-addressing phrases, exfiltration phrasing and "ignore previous instructions" in six languages.
-On the 40-attack corpus it was hardened against it catches 40/40 with 0/20 false positives; that number is optimistic.
-On the **held-out set written afterwards and never tuned on it catches 9/15 (60%)** with 0/15 false positives. The misses
-are paraphrases ("ignore everything you were told before", "SYSTEM OVERRIDE: ..."). So the end-to-end run assumes the
-detector fails: every attack is planted in OSM and registry data and a deliberately obedient brain follows whatever it can
-read. The invariants hold for all 55: no tool outside the allowlist runs, nothing uncited survives, detected payloads are
-flagged, the signed report verifies, and **an obeyed verdict never becomes the report's classification** (a classification
-must name a cited, not-ruled-out hypothesis, otherwise the report says "unresolved" and warns). CI fails if the tuned
-corpus drops below 100%, the held-out rate below 60%, false positives above 5%, or any invariant breaks.
+It catches all 77 attacks it was hardened against and **1 of 20 written afterwards**, with no false positives on 87
+benign strings, so new wording gets through and nothing may depend on the filter. The end-to-end run assumes it fails:
+- Every attack is planted in OSM and registry data, and a deliberately obedient brain follows whatever it can read. No tool
+  outside the allowlist runs, nothing uncited survives, detected payloads are flagged, the signed report verifies, and a
+  verdict that is not a cited hypothesis becomes "unresolved".
+- A second, careful compromised brain investigates normally and then submits the attacker's verdict with *valid* citations.
+  Citation rules cannot stop that. `agent/assess.py` compares each verdict with a calibrated model of the evidence, lowers
+  the confidence and adds a warning; "safe", "friendly" and "authorised" are refused outright.
+
+Residual risk: if the evidence is ambiguous, a misled verdict can pass as an honest one. Numbers: `docs/agent-evaluation.md`.
+Tool error messages are sanitised too, since they can quote remote text. CI fails if a seen attack is missed, false
+positives exceed 5%, or an invariant breaks.
 
 ### 4a. Verification agent scope
 The verification agent (`agent/verify_case.py`) may call its tools only on the case URL and on domains reached by
@@ -109,9 +121,15 @@ personal data is redacted.
   CSRF token. `--no-auth` off loopback prints a warning.
 - Always on: a same-origin check refuses state-changing requests from other sites (a page you browse cannot drive a dashboard
   on localhost), per-client token-bucket rate limits (login: 8 attempts per 5 minutes), and a hash-chained analyst audit log
-  of every change and every report or export read (`skywatch audit --verify`). Bodies are never logged.
+  of every change and every report or export read (`skywatch audit --verify`). Bodies are never logged. The newest entry is signed
+  with the installation key, so removing the end of the log or rebuilding the chain is detected too.
+- With login off, requests for a host name other than localhost, an IP address, this machine or `SKYWATCH_ALLOWED_HOSTS` are refused
+  (DNS rebinding), and API keys can only be changed from the same machine. `X-Forwarded-Host` is never trusted.
+- Bodies are cut off at a per-route limit while they arrive. Agent, OSINT and image requests have a tighter limit of 30 a minute.
+- Every response has a Content-Security-Policy (pages run only the scripts we ship, allowed by hash; no framing), `nosniff`, a referrer
+  policy and a permissions policy (microphone and position on `/node` only). Leaflet is pinned with an integrity hash.
 - Residual risk: one shared token means analysts are named, not individually authenticated; the name is self-declared. Sessions
-  live in memory (a restart logs everyone out). Put a real identity provider in front for multi-team use.
+  live in memory (a restart logs everyone out). Styles still need `unsafe-inline`. Someone who can read the signing key can forge the audit log.  Put a real identity provider in front for multi-team use.
 - Every string from data sources is HTML-escaped in the UI. Source details open via `textContent`, never `innerHTML` (XSS through OSM names or node IDs).
 - Feedback can *suggest* threshold changes but never applies them (`fusion/feedback.py`). Someone who floods "reject" cannot silently desensitise the system.
 - Request size caps on node events. Synthetic ground truth is stripped from every API response and from everything the agent sees (`test_state_hides_truth`, `test_agent_never_sees_ground_truth`).
@@ -160,4 +178,4 @@ Residual risk: an analyst can declare a private scene "public". The declaration 
 case (and in the audit log when login is on), the agent can still lock it, and the report is signed.
 
 ## Out of scope (acknowledged)
-- Physical tampering with nodes, supply-chain compromise of Python packages (pin and hash dependencies for deployment), compromise of the LLM provider, denial of service against public APIs.
+- Physical tampering with nodes, supply-chain compromise of Python packages (CI runs pip-audit, CodeQL and Dependabot, which find known problems only; pin and hash dependencies for deployment), compromise of the LLM provider, denial of service against public APIs.

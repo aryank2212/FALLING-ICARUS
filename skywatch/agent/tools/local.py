@@ -84,19 +84,20 @@ def neighbour_coverage(ctx: ToolContext, t: float, window_s: float = 180.0) -> T
 
 
 def tools() -> list[Tool]:
+    # All of these only read logged data, so calls requested together may run in parallel.
     num = {"type": "number"}
     return [
         Tool("adsb_history", "List ADS-B aircraft near a point during a time window (unix seconds), with closest approach.",
              obj({"t_start": num, "t_end": num, "lat": {"type": "number", "minimum": -90, "maximum": 90},
                   "lon": {"type": "number", "minimum": -180, "maximum": 180},
                   "radius_km": {"type": "number", "minimum": 0.1, "maximum": 100}}, ["t_start", "t_end", "lat", "lon"]),
-             adsb_history, "C"),
+             adsb_history, "C", parallel_safe=True),
         Tool("event_details", "Full acoustic event and its fusion evidence breakdown (candidate tracks, likelihood terms).",
-             obj({"event_id": {"type": "string"}}, ["event_id"]), event_details, "D"),
+             obj({"event_id": {"type": "string"}}, ["event_id"]), event_details, "D", parallel_safe=True),
         Tool("gnss_plausibility", "Check an ADS-B track for physically implausible positions (spoofing/jamming signatures).",
-             obj({"icao24": {"type": "string"}}, ["icao24"]), gnss_plausibility, "A"),
+             obj({"icao24": {"type": "string"}}, ["icao24"]), gnss_plausibility, "A", parallel_safe=True),
         Tool("node_health", "Health, calibration and decision statistics for a sensor node.",
-             obj({"node_id": {"type": "string"}}, ["node_id"]), node_health, "A"),
+             obj({"node_id": {"type": "string"}}, ["node_id"]), node_health, "A", parallel_safe=True),
         Tool("neighbour_coverage", "What each sensor node detected within window_s seconds of time t.",
-             obj({"t": num, "window_s": {"type": "number", "minimum": 10, "maximum": 1800}}, ["t"]), neighbour_coverage, "A"),
+             obj({"t": num, "window_s": {"type": "number", "minimum": 10, "maximum": 1800}}, ["t"]), neighbour_coverage, "A", parallel_safe=True),
     ]

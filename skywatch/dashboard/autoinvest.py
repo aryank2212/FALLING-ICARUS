@@ -6,18 +6,20 @@ by the time they look, the report is ready (and still needs their review). Off b
     SKYWATCH_AUTO_INVESTIGATE=1        enable (live mode only)
     SKYWATCH_AUTO_MIN_PRIORITY=0.6     only incidents at or above this priority
     SKYWATCH_AUTO_PER_HOUR=6           hard cap on investigations started per hour (LLM cost, API quotas)
+    SKYWATCH_AUTO_PER_DAY=40           hard cap per 24 hours
     SKYWATCH_AUTO_MAX_QUEUE=20         queued incidents beyond this are dropped (and counted)
 
 One worker thread, highest priority first. Each incident is investigated at most once, and never
 if it already has a report or an analyst has closed it. Reports are signed and stored exactly as a
 manual investigation would be. Per-investigation limits (tool calls, wall clock) are the agent
-loop's own budget; this module budgets how many investigations run at all.
+loop's own budget; this module budgets how many investigations run at all. Starts are counted from the
+job log, so restarting the server does not reset the budget. The live engine offers an incident only once
+it is closed (no further event can join), so the budget is not spent on half the evidence.
 """
 
 from __future__ import annotations
 
 import heapq
-import json
 import os
 import threading
 import time
@@ -31,6 +33,7 @@ class AutoConfig:
     enabled: bool = False
     min_priority: float = 0.6
     per_hour: int = 6
+    per_day: int = 40
     max_queue: int = 20
 
     @classmethod
@@ -43,7 +46,8 @@ class AutoConfig:
             except ValueError:
                 return d
         return cls(e.get("SKYWATCH_AUTO_INVESTIGATE") == "1", num("SKYWATCH_AUTO_MIN_PRIORITY", 0.6),
-                   int(num("SKYWATCH_AUTO_PER_HOUR", 6)), int(num("SKYWATCH_AUTO_MAX_QUEUE", 20)))
+                   int(num("SKYWATCH_AUTO_PER_HOUR", 6)), int(num("SKYWATCH_AUTO_PER_DAY", 40)),
+                   int(num("SKYWATCH_AUTO_MAX_QUEUE", 20)))
 
 
 @dataclass
@@ -56,10 +60,13 @@ class AutoInvestigator:
     done: list[dict[str, Any]] = field(default_factory=list)
     dropped: int = 0
     _heap: list[tuple[float, str]] = field(default_factory=list)
-    _started: deque[float] = field(default_factory=deque)
+    _started: deque[float] = field(default_factory=deque)   # start times over the last 24 h
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _wake: threading.Event = field(default_factory=threading.Event)
     _thread: threading.Thread | None = None
+
+    def __post_init__(self) -> None:
+        self._started.extend(self.state.store.job_starts("auto", time.time() - 86_400))
 
     def consider(self, incidents: list[Any], live: bool) -> list[str]:
         if not (self.cfg.enabled and live):
@@ -91,11 +98,15 @@ class AutoInvestigator:
 
     def _budget_wait(self) -> float:
         now = time.time()
-        if self.cfg.per_hour <= 0:
+        if self.cfg.per_hour <= 0 or self.cfg.per_day <= 0:
             return 3600.0
-        while self._started and now - self._started[0] > 3600:
+        while self._started and now - self._started[0] > 86_400:
             self._started.popleft()
-        return 0.0 if len(self._started) < self.cfg.per_hour else 3600 - (now - self._started[0]) + 1
+        wait = 0.0
+        for cap, span in ((self.cfg.per_hour, 3600.0), (self.cfg.per_day, 86_400.0)):
+            if len(self._started) >= cap:   # free again when the cap-th most recent start leaves the span
+                wait = max(wait, self._started[-cap] + span - now + 1)
+        return max(0.0, wait)
 
     def step(self) -> dict[str, Any] | None:
         """Investigate the next queued incident if the budget allows (the worker calls this; tests too)."""
@@ -123,23 +134,19 @@ class AutoInvestigator:
                 self.done.append({"error": f"{type(e).__name__}: {e}"[:300], "at": time.time()})
 
     def _investigate(self, anchor: str) -> dict[str, Any] | None:
-        from ..agent.brain import make_brain
-        from ..agent.integrity import sign_report
-        from ..agent.investigator import investigate_incident
         st = self.state
         with st.lock:
             inc = next((i for i in st.out.incidents if i.event_ids[0] == anchor), None)
             if inc is None or inc.status != "open" or st.report_path(anchor).exists():
                 return None
-            out, world = st.out, st.world
+            job_id, new = st.store.add_job(anchor, inc.incident_id, "auto", st.live)
+        if not new:   # an analyst asked for it in the meantime
+            return None
         t0 = time.time()
-        rep = investigate_incident(inc, out, world, brain=make_brain(self.brain_kind))
-        d = sign_report(rep.to_dict(), st.signing_key)
-        with st.lock:
-            st.report_path(anchor).write_text(json.dumps(d, default=str))
-            st.report_path(anchor, "md").write_text(rep.markdown())
-            st.store.put_report(anchor, d, rep.markdown())
-        rec = {"incident_id": inc.incident_id, "anchor": anchor, "classification": rep.classification,
+        d = st.jobs.run(job_id)
+        if d is None:
+            raise RuntimeError((st.store.job(job_id) or {}).get("error") or "investigation failed")
+        rec = {"incident_id": inc.incident_id, "anchor": anchor, "classification": d.get("classification"),
                "seconds": round(time.time() - t0, 2), "at": time.time()}
         self.done.append(rec)
         return rec
@@ -147,5 +154,6 @@ class AutoInvestigator:
     def status(self) -> dict[str, Any]:
         with self._lock:
             wait = self._budget_wait()
-            return {**self.cfg.__dict__, "queued": len(self._heap), "started_last_hour": len(self._started),
+            return {**self.cfg.__dict__, "queued": len(self._heap), "started_last_hour": sum(t > time.time() - 3600 for t in self._started),
+                    "started_last_day": len(self._started),
                     "next_slot_in_s": round(wait), "dropped": self.dropped, "recent": self.done[-20:]}

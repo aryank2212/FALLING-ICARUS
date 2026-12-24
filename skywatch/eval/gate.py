@@ -100,12 +100,14 @@ def compare(baseline: dict[str, Any], current: dict[str, Any], seeds: list[int],
     return res
 
 
-def format_result(res: GateResult, current: dict[str, Any], baseline: dict[str, Any]) -> str:
+def format_result(res: GateResult, current: dict[str, Any], baseline: dict[str, Any],
+                  gates: dict[str, tuple[str, float]] | None = None) -> str:
+    gates = gates or GATES
     lines = ["| metric | baseline | this run | delta | tolerance | status |", "|---|---|---|---|---|---|"]
     for r in res.rows:
         lines.append(f"| {r['metric']} ({r['better']} is better) | {r['baseline']:.4f} | {r['current']:.4f} | "
                      f"{r['delta']:+.4f} | {r['tolerance']} | {r['status']} |")
-    info = [k for k in current if k not in GATES and k != "counts"]
+    info = [k for k in current if k not in gates and k != "counts"]
     base = baseline.get("metrics", {})
     lines += ["", "Not gated (for reference):", "", "| metric | baseline | this run |", "|---|---|---|"]
     lines += [f"| {k} | {base.get(k, '-')} | {current[k]} |" for k in info]
@@ -114,7 +116,7 @@ def format_result(res: GateResult, current: dict[str, Any], baseline: dict[str, 
     if res.regressions:
         lines += ["", "REGRESSIONS (beyond tolerance):"] + [f"- {r}" for r in res.regressions]
     if res.improvements:
-        lines += ["", "Improved beyond tolerance. Lock the gain in: rerun with --quick --write-baseline and "
+        lines += ["", "Improved beyond tolerance. Lock the gain in: rerun with --write-baseline (fusion benchmark: --quick --write-baseline) and "
                   "justify the new baseline in the PR:"] + [f"- {r}" for r in res.improvements]
     lines += [f"- note: {n}" for n in res.notes]
     lines += ["", "benchmark gate: " + ("PASS" if res.ok else "FAIL")]

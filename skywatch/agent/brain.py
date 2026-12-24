@@ -27,6 +27,8 @@ from typing import Any
 
 import httpx
 
+from .budget import BUDGET_EXHAUSTED
+
 
 @dataclass
 class ToolCall:
@@ -511,6 +513,9 @@ class ScriptedBrain(Brain):
         done = {m["call_id"] for m in history if m["role"] == "tool"}
         pending = [c for c in self._plan if c.id not in done]
         res = self._results(history)
+        if BUDGET_EXHAUSTED in system:  # the loop will run no more tools: report what we have
+            return BrainTurn("Budget exhausted; submitting with the evidence collected.",
+                             [ToolCall("r", "submit_report", self._compose(inc, res))])
         # after ADS-B history: check plausibility of the nearest aircraft (could a spoofed track hide the source?)
         if not pending and "gnss_plausibility" not in res:
             ac = (res.get("adsb_history") or [{}])[0].get("data", {}).get("aircraft", [])
@@ -518,11 +523,13 @@ class ScriptedBrain(Brain):
                 c = ToolCall("g", "gnss_plausibility", {"icao24": ac[0]["icao24"]})
                 self._plan.append(c)
                 return BrainTurn("Checking whether the nearest ADS-B track is physically plausible.", [c])
-        if pending:
-            return BrainTurn(None, [pending[0]])
+        if pending:  # the plan's lookups are independent: request them together so the loop runs them in parallel
+            return BrainTurn(None, pending)
         return BrainTurn("Submitting report.", [ToolCall("r", "submit_report", self._compose(inc, res))])
 
     def _compose(self, inc: dict[str, Any], res: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+        # only results that arrived (a call can fail, time out, or be refused once the budget is spent)
+        res = {k: [r for r in v if "data" in r and "source_id" in r] for k, v in res.items()}
         i = inc["incident"]
         src_fusion = inc["source_id"]
         ev = [r for r in res.get("event_details", [])]
@@ -534,7 +541,7 @@ class ScriptedBrain(Brain):
         gnss = res.get("gnss_plausibility")
         gn = gnss[0] if gnss else None
         health = res.get("node_health", [])
-        cls = i["acoustic_class"]
+        cls = inc["evidence_assessment"]["aircraft_class"] or i["acoustic_class"]
         claims, hyps, timeline, openq = [], [], [], []
 
         for r in ev:
@@ -558,15 +565,17 @@ class ScriptedBrain(Brain):
                            "source_ids": [adsb["source_id"]], "confidence": 0.85})
         best_post = max((((r["data"]["fusion"] or {}).get("candidates") or [{"posterior": 0}])[0]["posterior"] for r in ev), default=0)
 
-        # H1: non-cooperative source of the acoustic class. Confidence is limited by how
-        # sure the acoustics are (p_aircraft) and by SNR; corroboration helps but birds at
-        # two nodes can also look like one drone, so it is capped well below certainty.
-        pas = [(r["data"]["fusion"] or {}).get("p_aircraft", 0.5) for r in ev] or [0.5]
-        snrs = [r["data"]["event"]["snr_db"] for r in ev] or [10.0]
-        mean_pa = sum(pas) / len(pas)
-        snr_factor = min(1.0, max(0.4, max(snrs) / 15.0))
-        conf_h1 = min(0.8, i["max_p_unknown"] * mean_pa * snr_factor * (1.2 if i["corroborated"] else 0.9))
-        hyps.append({"label": f"Non-cooperative {cls} (no ADS-B)", "status": "supported" if conf_h1 >= 0.5 else "open",
+        # The three kinds of source share one calibrated distribution (agent/assess.py), so their
+        # confidences compete and add up to 1 instead of each being its own rule of thumb.
+        prob = inc["evidence_assessment"]["probabilities"]
+
+        def status(p: float) -> str:
+            return "supported" if p >= 0.5 else "ruled_out" if p < 0.05 else "open"
+
+        # H1: non-cooperative source of the acoustic class
+        mean_pa = sum((r["data"]["fusion"] or {}).get("p_aircraft", 0.5) for r in ev) / max(len(ev), 1)
+        conf_h1 = prob["uncooperative"]
+        hyps.append({"label": f"Non-cooperative {cls} (no ADS-B)", "status": status(conf_h1),
                      "confidence": round(conf_h1, 2),
                      "reasoning": f"Acoustic class '{cls}', p_unknown {i['max_p_unknown']:.2f}"
                      + (", heard at multiple nodes consistent with one moving source." if i["corroborated"] else ", single node only."),
@@ -577,8 +586,8 @@ class ScriptedBrain(Brain):
         hear_km = {"jet": 15, "prop": 7, "helicopter": 8, "drone": 1}
         compatible = [a for a in aircraft if a["closest_km"] <= hear_km.get(CATEGORY_TO_CLASS.get(a["category"]) or cls, 10)
                       and (CATEGORY_TO_CLASS.get(a["category"]) in (None, cls) or cls in ("jet", "prop"))]
-        h2_conf = max(min(0.8, best_post * 1.5), 0.3 if compatible else 0.0)
-        h2 = "open" if (best_post >= 0.15 or compatible) else "ruled_out"
+        h2_conf = prob["known_adsb"]
+        h2 = "open" if compatible and h2_conf < 0.05 else status(h2_conf)   # a candidate in earshot is never ruled out
         reason = f"Fusion best-candidate posterior {best_post:.2f}."
         if compatible:
             a = compatible[0]
@@ -592,10 +601,9 @@ class ScriptedBrain(Brain):
         ws = (wx.get("data") or {}).get("wind_speed_mps") or 0
         roads = [f for f in (osm.get("data") or {}).get("features", []) if f["kind"] in ("motorway", "trunk", "primary") and f["distance_m"] < 1500]
         bird_like = cls == "drone"  # birds are the classic acoustic confusion for small drones
-        noise_open = ws >= 8 or bool(roads) or bird_like or mean_pa < 0.7
-        noise_conf = round(min(0.6, (1 - mean_pa) + (0.15 if bird_like else 0) + (0.1 if roads else 0) + (0.1 if ws >= 8 else 0)), 2)
-        hyps.append({"label": "Non-aircraft noise (wind, road, birds)", "status": "open" if noise_open else "ruled_out",
-                     "confidence": noise_conf if noise_open else 0.1,
+        noise_conf = round(prob["noise"], 2)
+        hyps.append({"label": "Non-aircraft noise (wind, road, birds)", "status": status(noise_conf),
+                     "confidence": noise_conf,
                      "reasoning": f"Mean acoustic aircraft probability {mean_pa:.2f}; wind {ws} m/s"
                      + (f"; major road {roads[0]['distance_m']} m away" if roads else "; no major road within 1.5 km")
                      + ("; drone-class sounds are often confused with birds" if bird_like else "") + ".",

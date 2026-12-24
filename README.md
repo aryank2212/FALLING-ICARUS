@@ -100,7 +100,8 @@ cp .env.example .env                     # optional keys; never commit .env
 # 1. Live dashboard: ADS-B around you + your phone as a sensor node
 skywatch serve --live --lat 52.05 --lon 5.15 --host 0.0.0.0 --ssl-cert cert.pem --ssl-key key.pem
 #    open https://<laptop-ip>:8000/node on your phone (mic access needs HTTPS)
-#    and enter the node key from SKYWATCH_NODE_KEYS
+#    and enter the key printed by: skywatch nodes add phone-1 --lat 52.05 --lon 5.15
+#    (later: skywatch nodes rotate phone-1, skywatch nodes revoke phone-1; no restart needed)
 
 # 2. Record ground truth and evaluate on your own passes
 skywatch record-adsb --lat 52.05 --lon 5.15 --minutes 60 --out data/runtime/s1/adsb.jsonl
@@ -111,6 +112,8 @@ skywatch eval-real --session data/runtime/s1
 # 3. Swap the brain
 SKYWATCH_BRAIN=gemini GEMINI_API_KEY=... skywatch investigate --online   # model chain: GEMINI_MODEL
 SKYWATCH_BRAIN=ollama OLLAMA_MODEL=qwen2.5:7b skywatch investigate
+skywatch investigate --record case.json && skywatch replay-case case.json --check   # re-run a case offline
+skywatch agent-bench --gate --jobs 4                                       # docs/agent-evaluation.md
 ```
 
 Self-signed cert for the phone node: `openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 30 -subj /CN=skywatch`.

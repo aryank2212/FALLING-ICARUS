@@ -52,6 +52,15 @@ Treat the benchmark's hidden-object and unknown-flag numbers as an upper bound.
   few minutes apart look like one moving drone). The hearing-radius and max-speed checks
   reduce this but cannot eliminate it.
 
+## Live mode
+- Decisions, incidents and alerts come at least 135 s after the sound. A provisional decision can still change.
+- During an ADS-B outage a real unidentified object is only listed as `unscored`: no incident, no alert.
+- A phone keeps an event for 115 s. A longer loss of connection loses it, because the server refuses older events. The
+  ESP32 firmware does not retry at all.
+- The degraded-feed rule (under 30% of the usual aircraft count) is a guess to be tuned on real feeds, and needs three
+  days of polls before it applies.
+- One process, one SQLite file. The cost figures are from synthetic data, not a real deployment.
+
 ## Self-calibration
 - Needs several close, confident ADS-B passes per node, so it often abstains within a
   1-hour window. It only applies offsets that are statistically significant. With noisy
@@ -68,6 +77,9 @@ Treat the benchmark's hidden-object and unknown-flag numbers as an upper bound.
 - LLM investigations are slow: about 7.5 minutes for that incident with a thinking model, versus
   milliseconds for the scripted brain. Free-tier quotas for Pro-class models run out quickly; the
   fallback chain moves to the next model instead of waiting.
+- Every case now has a budget (40 tool calls, 600 s by default) and lookups the brain requests together
+  run in parallel. That bounds the worst case and cuts tool waiting, but the 7.5-minute figure has not
+  been re-measured with a live LLM, and a model that asks for one tool per turn gains little.
 - Local Qwen via Ollama is wired but has not been run here.
 - Prompt-injection filtering is a regex plus capability limits. It is defence in depth,
   not a proof.

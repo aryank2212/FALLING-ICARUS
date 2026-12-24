@@ -13,6 +13,7 @@ the server talk to localhost, the LAN, or a cloud metadata endpoint. This fetche
 
 from __future__ import annotations
 
+import http.cookiejar
 import ipaddress
 import socket
 import time
@@ -132,6 +133,12 @@ def _pinned_url(url: str, ip: str) -> str:
     return u._replace(netloc=netloc).geturl()
 
 
+def _refuse_all_cookies() -> http.cookiejar.CookieJar:
+    """A jar that accepts no cookie, so none is ever stored or sent. Clearing the jar before each
+    request is not enough once agent tools share one fetcher from several threads at a time."""
+    return http.cookiejar.CookieJar(policy=http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
+
+
 class SafeFetcher:
     def __init__(self, resolver: Resolver = system_resolver, transport: httpx.BaseTransport | None = None,
                  timeout_s: float = 10.0, max_bytes: int = MAX_BYTES, max_hops: int = MAX_HOPS, user_agent: str = UA):
@@ -142,7 +149,7 @@ class SafeFetcher:
         self.max_hops = max_hops
         self.user_agent = user_agent
         self.client = httpx.Client(transport=transport, timeout=timeout_s, follow_redirects=False,
-                                   headers={"User-Agent": user_agent, "Accept": "*/*"})
+                                   headers={"User-Agent": user_agent, "Accept": "*/*"}, cookies=_refuse_all_cookies())
 
     def with_timeout(self, timeout_s: float) -> SafeFetcher:
         """Same resolver/transport/limits, different timeout (for slow sources such as crt.sh)."""
