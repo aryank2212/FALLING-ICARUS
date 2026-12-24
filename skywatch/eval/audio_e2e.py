@@ -47,7 +47,7 @@ def write_session(sc: Scenario, events: list[AcousticEvent], d: Path) -> None:
     (d / "context.json").write_text(json.dumps(sc.context))
 
 
-def run_seed(seed: int, work: Path, params: Any, backend: str = "bands") -> dict[str, Any]:
+def run_seed(seed: int, work: Path, params: Any, backend: str = "yamnet") -> dict[str, Any]:
     sc = generate(seed=seed)
     t = time.perf_counter()
     rendered = render(sc, work / f"seed{seed}" / "wav")
@@ -137,7 +137,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--seeds", default=",".join(map(str, DEFAULT_SEEDS)))
     ap.add_argument("--keep", help="directory to keep WAVs and sessions in (default: a temp dir, deleted)")
-    ap.add_argument("--backend", default="bands", help="classifier: bands (default, no extras) | panns | auto")
+    ap.add_argument("--backend", default="yamnet", choices=["yamnet", "bands", "probe", "panns", "auto"],
+                    help="classifier: yamnet (default, what extract-audio uses) | bands (what a band-level node gets) | ...")
     ap.add_argument("--out-json")
     a = ap.parse_args(argv)
     params, best, _ = shipped_params()

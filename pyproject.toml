@@ -35,7 +35,7 @@ include = ["skywatch*"]
 
 [tool.setuptools.package-data]
 "skywatch.dashboard" = ["static/*", "static/ext/*"]
-"skywatch" = ["data/models/*.onnx"]
+"skywatch" = ["data/models/*"]
 "skywatch.agent.redteam" = ["*.jsonl"]
 
 [tool.pytest.ini_options]

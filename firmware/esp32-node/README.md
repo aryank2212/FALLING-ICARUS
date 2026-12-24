@@ -73,6 +73,6 @@ from roads and air conditioners cuts false events more than any software setting
 
 ## Limitations
 
-* No on-device classification: the server classifies from band levels (heuristic, see limitations.md).
+* No on-device classification: the server classifies from band levels (weak evidence, see docs/audio-classifier.md).
 * No Doppler ratio yet (needs a short audio buffer around the peak; planned).
 * Not tested on every board revision. Report what works on yours.

@@ -9,7 +9,7 @@ flowchart LR
     SIM[Synthetic twin<br/>sim/synthetic.py] -.ground truth.-> EV
   end
   subgraph Perception
-    AC[Audio classifier<br/>PANNs or band heuristic]
+    AC[Audio classifier<br/>YAMNet or 8 bands]
     TR{Trigger gate} --> RF[RF-DETR keyframes]
     TR --> GD[Grounding DINO on demand]
   end
@@ -44,8 +44,9 @@ flowchart LR
    probabilities, signed with its key. Raw audio stays on the node.
 2. **Verify.** `NodeGateway` checks signature, timestamp window, nonce, sequence, position
    fence and schema.
-3. **Classify.** If the node sent only band levels, the server's heuristic classifier turns
-   them into class probabilities. Recordings go through PANNs when installed.
+3. **Classify.** If the node sent only band levels, the server's 8-band classifier turns
+   them into class probabilities. Recordings go through YAMNet and a linear
+   classifier trained on real recordings ([audio-classifier.md](audio-classifier.md)).
 4. **Score.** For each ADS-B track near that time, `score_candidate`:
    - finds the closest point of approach (CPA) and predicts when its sound arrives
      (`t_cpa + R/c`). That arrival is the expected loudness peak;
@@ -80,7 +81,7 @@ evaluation.md, "Ablation").
 |---|---|
 | `skywatch/models.py` | Station, Track, AcousticEvent, class taxonomy, ADS-B category → class |
 | `skywatch/ingest/` | ADS-B poller/store/recorder, signed node protocol, WAV event extraction, replay sessions |
-| `skywatch/perception/` | audio classifier (PANNs / heuristic), RF-DETR, Grounding DINO, trigger gate |
+| `skywatch/perception/` | audio classifier (YAMNet, 8 bands, own probe, PANNs), RF-DETR, Grounding DINO, trigger gate |
 | `skywatch/fusion/` | sound delay, matcher, joint association, chaining, anomaly triage, calibration, GNSS monitor, TDOA, cross-modal, feedback |
 | `skywatch/pipeline.py` | runs fusion end-to-end; `redecide` for instant replay |
 | `skywatch/agent/` | Brain backends, investigation loop, tools, sanitizer, claim graph, report contract |

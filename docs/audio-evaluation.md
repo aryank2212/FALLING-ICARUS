@@ -9,8 +9,8 @@ gap. For each seed it:
    aircraft, drone, transponder-off helicopter and noise event in the scenario, spherical
    spreading plus air absorption, travel time in the scenario's temperature and wind, a pink
    background, and the node's clock offset;
-2. runs the extractor and classifier that `skywatch extract-audio` uses (band heuristic by
-   default, so no extras are needed);
+2. runs the extractor and classifier that `skywatch extract-audio` uses (YAMNet, which ships with
+   the package; `--backend bands` for what a band-level node gets);
 3. labels each extracted event with the source that is loudest at that station at the
    event's peak;
 4. writes a replay session (stations.json, adsb.jsonl, events.jsonl) and scores it with the
@@ -46,19 +46,21 @@ find it.
 Before the extractor change below, the same audio gave 48 events: 6 of the 147 dominant
 aircraft passes and 30 of the 52 dominant noise events.
 
-Fusion on the extracted events, beside the feature-level simulation of the same seeds
-(shipped thresholds `null_prior=0.25, unknown_threshold=0.6, noise_threshold=0.55`):
+Fusion on the extracted events, beside the feature-level simulation of the same seeds, with the shipped
+thresholds. "Before" is the band heuristic the project used until the YAMNet classifier
+([audio-classifier.md](audio-classifier.md)). The classifier was never trained on rendered audio. Seeds 106-110
+were run once, after every choice had been made.
 
-| metric | feature-level sim | rendered audio |
-|---|---|---|
-| scored events | 690 | 249 |
-| track matching P / R / F1 | 0.800 / 0.810 / 0.805 | 0.860 / 0.873 / 0.867 |
-| unknown flag P / R / F1 | 0.541 / 0.611 / 0.574 | 0.857 / 0.286 / 0.429 |
-| hidden objects flagged | 26/35 | 4/16 |
-| noise false-alarm rate | 0.100 | 0.000 |
-| ADS-B flagged unknown | 0.018 | 0.007 |
-| acoustic class accuracy | 0.782 | 0.226 |
-| fused class accuracy | 0.880 | 0.723 |
+| metric | feature-level sim | rendered, before | rendered, now | seeds 106-110, before | seeds 106-110, now |
+|---|---|---|---|---|---|
+| scored events | 690 | 249 | 249 | 284 | 284 |
+| track matching F1 | 0.852 | 0.840 | 0.906 | 0.874 | 0.881 |
+| unknown flag P / R / F1 | 0.542 / 0.722 / 0.619 | 0.750 / 0.286 / 0.414 | 0.588 / 0.476 / 0.526 | 0.750 / 0.261 / 0.387 | 0.500 / 0.522 / 0.511 |
+| hidden objects flagged | 29/35 | 4/16 | 8/16 | 6/20 | 11/20 |
+| noise false-alarm rate | 0.090 | 0.011 | 0.064 | 0.008 | 0.081 |
+| ADS-B flagged unknown | 0.034 | 0.007 | 0.007 | 0.007 | 0.015 |
+| acoustic class accuracy | 0.782 | 0.226 | 0.529 | 0.306 | 0.550 |
+| fused class accuracy | 0.912 | 0.736 | 0.877 | 0.800 | 0.900 |
 
 ## What it showed
 
@@ -80,10 +82,16 @@ about 350 m) and usually masked, so far fewer hidden objects surface (4/16 again
 The feature-level generator and its baseline are unchanged; read its hidden-object and
 unknown-flag numbers as an upper bound.
 
-**The band heuristic is close to chance on this audio** (0.226 class accuracy over four
-aircraft classes). Fusion with ADS-B categories brings it to 0.723. The sound models are
-hand-made, so this says little about real recordings either way; PANNs was not run here
-(`--backend panns` needs the `audio` extra).
+**A better classifier finds more hidden aircraft and raises more false alarms.** The old heuristic called
+almost every sound a propeller aircraft and seldom flagged anything, so it had few false alarms and missed
+most hidden objects. The new one flags about twice as many hidden objects, and about 6-8 % of bird, wind and road
+sounds become "unknown" instead of 1 %. That is in line with the feature-level benchmark. `noise_prior` in
+`FusionParams` moves along this trade-off: on dev seeds 1-6, raising it from 0.35 to 0.5 cut false alarms from
+0.067 to 0.038 and recall of hidden objects from 0.53 to 0.42.
+
+**Rendered jets are often taken for wind.** The render's jet is plain low-frequency noise with no
+engine tones, which is close to what wind is. ADS-B matching corrects most of these. The sound
+models are hand-made, so class accuracy here says little about real recordings.
 
 ## Limits of the render
 

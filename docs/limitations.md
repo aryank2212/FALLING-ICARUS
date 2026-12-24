@@ -15,11 +15,11 @@ overlapping traffic: about a third as many events, and far fewer hidden objects 
 Treat the benchmark's hidden-object and unknown-flag numbers as an upper bound.
 
 ## Acoustic classification is the weakest link
-- The simulated classifier is a confusion model. **PANNs/AST have not yet been
-  measured on real aircraft recordings in this repo.**
-- AudioSet has no "drone" label. Drone scores from PANNs come from proxies (buzz,
-  insect, power tool) and need fine-tuning on real drone audio before they mean much.
-- The browser node's band-energy heuristic (`classify_bands`) is crude. Treat it as weak evidence.
+- The simulated classifier is a confusion model, not the shipped one.
+- On real recordings the shipped classifier names the right class of seven 70 % of the time on clean clips and
+  44 % with a strong background ([audio-classifier.md](audio-classifier.md)). Jets and propeller aircraft rest on
+  7 and 13 recordings, so those two figures are rough. Nothing recorded by a SKYWATCH node has been tested yet.
+- Nodes that send only 8 band levels (phone page, ESP32) get about 32 %. Treat their class as weak evidence.
 - Distant jets, props and helicopters sound alike. Wind on a phone mic sounds like a jet.
 
 ## Physics simplifications

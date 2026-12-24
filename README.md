@@ -51,7 +51,7 @@ sound and run through the real event extractor are in [docs/audio-evaluation.md]
 ```mermaid
 flowchart LR
   ADSB[ADS-B<br/>adsb.lol · airplanes.live · OpenSky] --> F
-  NODE[Phone / ESP32 / WAV<br/>signed events] --> CLS[Audio class<br/>PANNs or heuristic] --> F
+  NODE[Phone / ESP32 / WAV<br/>signed events] --> CLS[Audio class<br/>YAMNet, trained on real recordings] --> F
   F[Fusion<br/>sound-delay back-correction<br/>probabilistic match vs. null] --> M[matched]
   F --> N[noise]
   F --> U[unidentified] --> TRI[Triage<br/>multi-node corroboration] --> AG
@@ -115,7 +115,7 @@ SKYWATCH_BRAIN=ollama OLLAMA_MODEL=qwen2.5:7b skywatch investigate
 
 Self-signed cert for the phone node: `openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 30 -subj /CN=skywatch`.
 
-Optional heavy backends: `pip install -e ".[audio]"` (PANNs) and `".[vision]"` (RF-DETR, Grounding DINO).
+The audio classifier ships with the package ([docs/audio-classifier.md](docs/audio-classifier.md)). Optional heavy backends: `pip install -e ".[audio]"` (PANNs) and `".[vision]"` (RF-DETR, Grounding DINO).
 
 ## Photo OSINT: find where an open-source image was taken
 

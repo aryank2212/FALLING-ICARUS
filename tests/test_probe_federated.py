@@ -27,7 +27,7 @@ def _write_clips(root, per=6):
 def test_train_eval_and_classifier_uses_probe(tmp_path, capsys, monkeypatch):
     _write_clips(tmp_path / "clips")
     out = tmp_path / "probe.json"
-    assert main(["train-probe", "--clips", str(tmp_path / "clips"), "--out", str(out)]) == 0
+    assert main(["train-probe", "--features", "spectral", "--clips", str(tmp_path / "clips"), "--out", str(out)]) == 0
     txt = capsys.readouterr().out
     assert "skipping folder 'people'" in txt
     rep = json.loads(txt[txt.index("{"):])
@@ -37,7 +37,7 @@ def test_train_eval_and_classifier_uses_probe(tmp_path, capsys, monkeypatch):
     monkeypatch.setenv("SKYWATCH_AUDIO_PROBE", str(out))
     probs, used = classify_clip(synthetic_clip("drone", np.random.default_rng(5)), 16000)
     assert used == "probe:spectral" and max(probs, key=probs.get) == "drone" and set(probs) == set(ALL_CLASSES)
-    assert classify_clip(synthetic_clip("drone", np.random.default_rng(5)), 16000, "bands")[1] == "band-heuristic"
+    assert classify_clip(synthetic_clip("drone", np.random.default_rng(5)), 16000, "bands")[1] == "bands"
     assert main(["audio-eval", "--clips", str(tmp_path / "clips"), "--backend", "probe", "--probe", str(out)]) == 0
     txt = capsys.readouterr().out
     ev = json.loads(txt[txt.index("{"):])

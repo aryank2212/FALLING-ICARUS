@@ -368,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--node", required=True)
     p.add_argument("--t0", type=float, required=True, help="unix time of the first sample (UTC)")
     p.add_argument("--threshold-db", type=float, default=6.0)
-    p.add_argument("--backend", default="auto", choices=["auto", "panns", "bands"])
+    p.add_argument("--backend", default="auto", choices=["auto", "yamnet", "probe", "panns", "bands"])
     p.add_argument("--out", required=True)
     p.set_defaults(fn=cmd_extract)
 
