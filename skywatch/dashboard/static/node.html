@@ -15,6 +15,8 @@
   p.dim, .dim { color: var(--dim); font-size: 13px; }
   label { display: block; margin: 12px 0 4px; color: var(--dim); font-size: 13px; }
   input { width: 100%; font-size: 16px; padding: 10px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+  label.opt { color: var(--text); line-height: 1.5; margin-top: 16px; } label.opt input { width: auto; margin-right: 6px; }
+  video { width: 100%; margin-top: 12px; border-radius: 6px; border: 1px solid var(--line); }
   button { width: 100%; font-size: 16px; padding: 14px; margin-top: 16px; border-radius: 8px; border: 1px solid #3a5487; background: #233455;
     color: var(--text); user-select: none; touch-action: manipulation; }
   button.stop { background: #3a1d1d; border-color: #7a3434; }
@@ -33,6 +35,9 @@
   The browser needs HTTPS (or localhost) for the microphone.</p>
 <label for="nid">Node ID</label><input id="nid" value="phone-1" autocomplete="off" autocapitalize="off">
 <label for="key">Node key (from skywatch nodes add; kept in memory only)</label><input id="key" type="password" autocomplete="off">
+<label class="opt"><input id="cam" type="checkbox"> Also send one photo of the sky with each event. Fix the phone in place first, pointing up,
+  away from windows and streets. The server looks for aircraft in it, then deletes it.</label>
+<video id="view" muted playsinline hidden></video>
 <button id="go">Start listening</button>
 <div id="meter"><i></i></div>
 <div class="grid">
@@ -83,10 +88,43 @@ function bands() {
   return out;
 }
 
+// ---- optional camera: the whole picture is sent, as large as fits, because a distant aircraft is only a few pixels wide
+const MAX_B64 = 88000;   // the server refuses more than 90000
+let camStream = null, lastPhoto = 0;
+async function startCamera() {
+  camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+  const v = $("#view"); v.srcObject = camStream; v.hidden = false; await v.play();
+}
+function stopCamera() {
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  camStream = null; $("#view").srcObject = null; $("#view").hidden = true;
+}
+function takePhoto(t) {   // at most one a second while an event gets louder; the last one is the loudest moment
+  const v = $("#view");
+  if (!camStream || !v.videoWidth || t - lastPhoto < 1) return null;
+  lastPhoto = t;
+  const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext("2d").drawImage(v, 0, 0);
+  return { canvas: c, t };
+}
+async function encodePhoto(canvas) {
+  for (const scale of [1, 0.75, 0.5, 0.33]) {
+    const c = document.createElement("canvas"); c.width = Math.round(canvas.width * scale); c.height = Math.round(canvas.height * scale);
+    c.getContext("2d").drawImage(canvas, 0, 0, c.width, c.height);
+    for (const q of [0.8, 0.6, 0.45]) {
+      const b64 = c.toDataURL("image/jpeg", q).split(",")[1];
+      if (b64 && b64.length <= MAX_B64) return b64;
+    }
+  }
+  return null;
+}
+
 async function send(e) {
   const payload = { v: 1, node_id: $("#nid").value.trim(), seq: ++seq, nonce: crypto.getRandomValues(new Uint32Array(4)).join("-"),
     t: Math.round(e.peakT * 100) / 100, time_source: "server", lat: pos.lat, lon: pos.lon, alt_m: Math.round(pos.alt || 0),
     pos_acc_m: Math.round(pos.acc), audio: { duration_s: r1(e.end - e.start), snr_db: r1(e.peak - e.floor), rms_dbfs: r1(e.peak), band_db: e.bands } };
+  const photo = e.photo && await encodePhoto(e.photo.canvas);
+  if (photo) { payload.image_crop_b64 = photo; payload.image_t = Math.round(e.photo.t * 100) / 100; }
   const key = $("#key").value;
   if (key) payload.sig = await sign(payload, key);
   outbox.push({ t: payload.t, dur: payload.audio.duration_s, body: JSON.stringify(payload), tries: 0 });
@@ -136,8 +174,8 @@ function tick() {
   $("#meter i").style.width = Math.max(0, Math.min(100, (lvl + 90) * 1.2)) + "%";
   if (levels.length < 40) return;                                        // warm-up for the floor
   if (lvl - floor >= 6) {
-    if (!ev) ev = { start: t, peak: lvl, peakT: t, floor, bands: bands() };
-    else if (lvl > ev.peak) Object.assign(ev, { peak: lvl, peakT: t, bands: bands() });
+    if (!ev) ev = { start: t, peak: lvl, peakT: t, floor, bands: bands(), photo: takePhoto(t) };
+    else if (lvl > ev.peak) Object.assign(ev, { peak: lvl, peakT: t, bands: bands(), photo: takePhoto(t) || ev.photo });
   } else if (ev) {
     ev.end = t;
     if (ev.end - ev.start >= 3 && pos) send(ev); else if (!pos) log("event skipped: no GPS fix yet");
@@ -146,7 +184,7 @@ function tick() {
 }
 
 $("#go").onclick = async () => {
-  if (running) { running = false; clearInterval(timer); ctx.close(); $("#go").textContent = "Start listening"; $("#go").classList.remove("stop"); return; }
+  if (running) { running = false; clearInterval(timer); ctx.close(); stopCamera(); $("#cam").disabled = false; $("#go").textContent = "Start listening"; $("#go").classList.remove("stop"); return; }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     ctx = new AudioContext(); analyser = ctx.createAnalyser(); analyser.fftSize = 8192;
@@ -154,6 +192,8 @@ $("#go").onclick = async () => {
     buf = new Float32Array(analyser.frequencyBinCount); window.td = new Float32Array(analyser.fftSize);
     navigator.geolocation.watchPosition(p => { pos = { lat: p.coords.latitude, lon: p.coords.longitude, alt: p.coords.altitude, acc: p.coords.accuracy };
       $("#gps").textContent = Math.round(p.coords.accuracy) + " m"; }, e => log("GPS: " + e.message), { enableHighAccuracy: true });
+    if ($("#cam").checked) await startCamera().catch(e => log("no camera, sending sound only: " + e.message));
+    $("#cam").disabled = true;
     await syncClock(); setInterval(() => syncClock().catch(() => log("clock sync failed; keeping the last offset")), 300000);
     timer = setInterval(tick, 250); running = true;
     $("#go").textContent = "Stop"; $("#go").classList.add("stop"); log("listening; warming up noise floor (10 s)");

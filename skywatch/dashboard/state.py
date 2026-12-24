@@ -43,6 +43,8 @@ class State:
         self.lock = threading.RLock()
         self.auto: Any = None               # live auto-investigation queue (dashboard/autoinvest.py)
         self.vision: dict[str, Any] = {}   # event_id -> keyframe result (perception/vision_link.py)
+        self.camera_worker: Any = None      # runs the detector outside the lock (live_ingest.py)
+        self.camera_last: dict[str, float] = {}   # node -> time of its latest examined keyframe
         self.gateway = NodeGateway(stations={s.node_id: s for s in world.stations}, data_dir=data_dir)
         self.weather = (getattr(world, "context", None) or {}).get("weather")
         self.params = params.with_weather(self.weather)   # live node events are scored with it too

@@ -137,6 +137,8 @@ class AcousticEvent:
     doppler_sigma: float = 0.02         # relative uncertainty of that ratio
     t_onset: float | None = None        # precise onset of a sharp feature (PPS-timed nodes), for TDOA (#11)
     onset_sigma_s: float = 0.005
+    # what a camera at the node saw (perception/vision_link.py): boxes and calibration, never pixels
+    camera: dict[str, Any] | None = None
 
     @property
     def top_class(self) -> str:

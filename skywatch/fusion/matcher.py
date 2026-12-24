@@ -7,6 +7,8 @@ For each candidate track we compute a log-likelihood from independent terms:
 * class:    acoustic class probabilities vs. class implied by ADS-B emitter category
 * bearing:  (only for nodes that measure bearing) observed bearing vs. bearing to
             the aircraft at its *emission* position, not its current one
+* camera:   (only for nodes with a calibrated camera) boxes in the frame vs. where each
+            aircraft was when the photo was taken (crossmodal.py)
 
 A null hypothesis "no ADS-B aircraft caused this" competes with every track.
 The posterior of the null is the probability the event is unidentified. Every
@@ -23,6 +25,7 @@ from typing import Any
 
 from ..geo import angle_diff_deg
 from ..models import AIRCRAFT_CLASSES, AcousticEvent, Station, Track
+from .crossmodal import apply_camera, camera_note
 from .doppler import NULL_LOG_RATIO_RANGE, ll_ratio, min_speed, predicted_ratio
 from .sound_delay import closest_approach, effective_c, emission_time
 
@@ -50,6 +53,7 @@ class FusionParams:
     one_to_one: bool = False
     joint_weight: float = 0.0            # joint multi-node likelihood (fusion/joint.py, #9); 0 = per-node
     use_doppler: bool = False            # Doppler ratio term (fusion/doppler.py, #12); off by default, see evaluation.md            # off by default: see docs/evaluation.md for the trade-off
+    use_camera: bool = True              # camera term (fusion/crossmodal.py); no effect without a calibrated camera
     # range at which each class is heard 50% of the time, and logistic scale
     audible_r50_m: dict[str, float] = field(default_factory=lambda: {
         "jet": 12_000.0, "prop": 6_000.0, "helicopter": 7_000.0, "drone": 400.0})
@@ -107,6 +111,7 @@ class Candidate:
     posterior: float = 0.0
     ll_doppler: float = 0.0
     predicted_doppler: float | None = None
+    ll_camera: float = 0.0
 
 
 @dataclass
@@ -203,6 +208,8 @@ def null_log_likelihood(ev: AcousticEvent, p: FusionParams) -> float:
 
 def score_event(ev: AcousticEvent, st: Station, tracks: Iterable[Track], p: FusionParams) -> list[Candidate]:
     """Geometry-dependent part: one Candidate per plausible track (expensive)."""
+    if p.use_camera and ev.camera:
+        tracks = list(tracks)   # read twice
     t_obs = ev.t_obs - st.clock_offset_s
     cands = []
     for tr in tracks:
@@ -211,6 +218,8 @@ def score_event(ev: AcousticEvent, st: Station, tracks: Iterable[Track], p: Fusi
         c = score_candidate(ev, st, tr, p)
         if c is not None:
             cands.append(c)
+    if p.use_camera:
+        apply_camera(ev, st, tracks, cands)
     return cands
 
 
@@ -253,6 +262,8 @@ def decide(ev: AcousticEvent, cands: list[Candidate], p: FusionParams) -> MatchR
     fused = (matched.expected_class or acoustic_cls) if matched is not None else acoustic_cls
     if matched is not None and matched.expected_class and matched.expected_class != acoustic_cls:
         notes.append(f"acoustic class '{acoustic_cls}' disagrees with ADS-B category class '{matched.expected_class}'")
+    if matched is not None and (seen := camera_note(matched.ll_camera)):
+        notes.append(seen)
     return MatchResult(
         event_id=ev.event_id, node_id=ev.node_id, status=status, confidence=round(conf, 4),
         p_unknown=round(p_unknown, 4), p_aircraft=round(pa, 4), acoustic_class=acoustic_cls,

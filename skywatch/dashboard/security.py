@@ -405,7 +405,7 @@ class Harden:
                          # the origin (never the path) goes out because OpenStreetMap's tile servers require a Referer
                          "referrer-policy": "strict-origin-when-cross-origin",
                          "cross-origin-opener-policy": "same-origin", "cross-origin-resource-policy": "same-origin",
-                         "permissions-policy": "camera=(), microphone=({0}), geolocation=({0})".format("self" if path == "/node" else "")}
+                         "permissions-policy": "camera=({0}), microphone=({0}), geolocation=({0})".format("self" if path == "/node" else "")}
                 if path.startswith("/api/"):
                     extra["cache-control"] = "no-store"
                 message = {**message, "headers": [*message.get("headers", []),

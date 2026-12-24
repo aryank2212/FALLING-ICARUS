@@ -9,7 +9,8 @@
                 "band_db": [..8 floats..],             # optional log band energies
                 "class_probs": {"jet": 0.7, ...}},     # optional, if the node classifies locally
       "bearing_deg": 210.0,                            # optional (mic array / TDOA)
-      "image_crop_b64": "...",                         # optional JPEG crop, <= 64 KB
+      "image_crop_b64": "...",                         # optional JPEG of the whole camera view, <= 64 KB
+      "image_t": 1765000001.4,                         # when it was taken (default: t)
       "sig": "<hex HMAC-SHA256 of the canonical JSON without 'sig'>"
     }
 
@@ -40,6 +41,7 @@ from .node_keys import MAX_SEQ, PLACEHOLDER_KEYS, NodeRegistry, RegistryError, R
 
 MAX_SKEW_S = 120.0
 MAX_IMAGE_B64 = 90_000
+MAX_IMAGE_LAG_S = 60.0
 POSITION_FENCE_M = 500.0
 MAX_PER_MIN = 60   # an event lasts at least 3 s, so an honest node sends at most 20 a minute
 
@@ -193,6 +195,9 @@ class NodeGateway:
         img = p.get("image_crop_b64")
         if img is not None and (not isinstance(img, str) or len(img) > MAX_IMAGE_B64):
             self._reject(node, "image crop too large")
+        image_t = _number(p.get("image_t", t), t - MAX_IMAGE_LAG_S, t + MAX_IMAGE_LAG_S)
+        if image_t is None:
+            self._reject(node, f"image_t must be within {MAX_IMAGE_LAG_S:.0f} s of t")
         brg = p.get("bearing_deg")
         if brg is not None and (_number(brg, 0, 360) is None or brg == 360):
             self._reject(node, "bad bearing")
@@ -212,6 +217,7 @@ class NodeGateway:
             event_id=f"{node}-{seq}", node_id=node, t_obs=t,
             class_probs={k: float(v) for k, v in probs.items()},
             snr_db=snr, duration_s=duration,
-            bearing_deg=float(brg) if brg is not None else None, image_crop_b64=img)
+            bearing_deg=float(brg) if brg is not None else None, image_crop_b64=img,
+            camera={"t": image_t} if img is not None else None)
         self.log.append({"t": now, "node_id": node, "accepted": True, "event_id": ev.event_id})
         return ev, st

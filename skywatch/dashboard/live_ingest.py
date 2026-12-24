@@ -63,22 +63,52 @@ def accept_live_event(state: Any, payload: Any, detector: Any = None) -> dict[st
         state.unstored.pop(digest, None)
         if st.node_id not in {s.node_id for s in state.world.stations}:
             state.world.stations.append(st)
-        if image:   # keyframe: gated detection and cross-modal check (perception/vision_link.py)
-            from ..perception.vision_link import load_cameras, process_keyframe
-            ev.image_crop_b64 = image
-            try:
-                v = process_keyframe(ev, engine.stations[ev.node_id], state.world.events, state.world.tracks,
-                                     load_cameras(state.data_dir / "cameras.json"), r.icao24, engine.params.c, detector=detector)
-            finally:
-                ev.image_crop_b64 = None
-            if v:
-                state.vision[ev.event_id] = v
-                while len(state.vision) > 1000:
-                    state.vision.pop(next(iter(state.vision)))
-                cm = v.get("crossmodal")
-                if isinstance(cm, dict) and not cm.get("consistent"):
-                    engine.add_note(r, "camera disagrees with the matched aircraft: " + "; ".join(cm.get("reasons", [])))
+        if image:
+            _queue_keyframe(state, ev, image, detector)
         return _answer(ev.event_id, r, False)
+
+
+def _queue_keyframe(state: Any, ev: Any, image: str, detector: Any) -> None:
+    """Gate a keyframe and hand it to the camera worker. The node is not kept waiting for the detector."""
+    from ..perception.trigger import should_run_vision
+    from ..perception.vision_link import KeyframeWorker, frame_time, load_cameras
+    engine = state.engine
+    st = engine.stations[ev.node_id]
+    if state.camera_worker is None:
+        state.camera_worker = KeyframeWorker(lambda event_id, result, obs: _keyframe_done(state, event_id, result, obs))
+    t = ev.t_obs - st.clock_offset_s
+    run, why = should_run_vision(t, st, [ev], state.world.tracks, last_run_t=state.camera_last.get(ev.node_id))
+    result = {"event_id": ev.event_id, "node_id": ev.node_id, "gate": why}
+    if not run:
+        result["status"] = "skipped by gate"
+    elif state.camera_worker.submit(ev.event_id, image, frame_time(ev), load_cameras(state.data_dir / "cameras.json").get(ev.node_id),
+                                    detector, dict(result)):
+        state.camera_last[ev.node_id] = t
+        result["status"] = "waiting for the detector"
+    else:
+        result["status"] = "skipped: too many frames are waiting"
+    _keep_vision(state, result)
+
+
+def _keep_vision(state: Any, result: dict[str, Any]) -> None:
+    state.vision[result["event_id"]] = result
+    while len(state.vision) > 1000:
+        state.vision.pop(next(iter(state.vision)))
+
+
+def _keyframe_done(state: Any, event_id: str, result: dict[str, Any], obs: dict[str, Any] | None) -> None:
+    """The detector is finished (camera worker thread)."""
+    from ..perception.vision_link import compare
+    engine = state.engine
+    with state.lock:
+        if obs is not None:
+            r = engine.add_camera(event_id, obs)
+            if r is None:
+                result["status"] += " (too late: the event was already decided)"
+            elif cm := compare(engine.events[event_id], engine.stations[r.node_id], state.world.tracks, r.icao24):
+                result["crossmodal"] = cm
+        _keep_vision(state, result)
+        state.touch()
 
 
 def live_state(state: Any, hours: float) -> dict[str, Any]:

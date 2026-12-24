@@ -306,6 +306,16 @@ class LiveEngine:
         r.notes.append(note)
         self.carried_notes.setdefault(r.event_id, (r.icao24, []))[1].append(note)
 
+    def add_camera(self, event_id: str, camera: dict[str, Any]) -> MatchResult | None:
+        """What the camera saw arrived after the event: store it and decide provisionally again. None if the
+        event is already final, because decisions are never rewritten."""
+        ev = self.pending.get(event_id)
+        if ev is None:
+            return None
+        ev.camera = camera
+        self.store.update_event(ev)
+        return self._decide(ev)
+
     def is_final(self, event_id: str) -> bool:
         return event_id in self.index and event_id not in self.pending
 
