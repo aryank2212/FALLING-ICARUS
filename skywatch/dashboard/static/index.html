@@ -209,7 +209,8 @@ const $ = s => document.querySelector(s);
 const dlg = $("#dlg");
 $("#dlgClose").onclick = () => dlg.close();
 // docked: in the side panel next to the map. Otherwise a pop-up over the page (photo reports, extensions).
-function openDialog(title, html, { docked = false, back = null, backLabel = "" } = {}) {
+// (not "openDialog": Firefox has a window.openDialog(url), and CodeQL reads a call to it as opening a URL)
+function openPanel(title, html, { docked = false, back = null, backLabel = "" } = {}) {
   if (dlg.open && dlg.classList.contains("docked") !== docked) dlg.close();
   dlg.classList.toggle("docked", docked);
   $("#dlgTitle").textContent = title; $("#dlgBody").innerHTML = html; $("#dlgBody").scrollTop = 0;
@@ -280,7 +281,7 @@ window.SKY = {
   addReportAction(label, fn) { this._reportActions.push({ label: String(label), fn }); },
   onVerifyRender(fn) { this._verify.push(fn); if ($("#verify") && $("#verify").innerHTML) runHooks([fn], { mode: vmode, pane: $("#verify") }); },
   addIncidentSection(title, fn) { this._sections.push({ title: String(title), fn }); },
-  showDialog(title, html) { openDialog(title, html); },
+  showDialog(title, html) { openPanel(title, html); },
 };
 
 async function loadExtensions() {
@@ -553,7 +554,7 @@ function showReport(i) {
     h += `<p><a href="/api/reports/${encodeURIComponent(i.incident_id)}?format=md" target="_blank" style="color:var(--accent)">Markdown export</a></p>`;
   }
   const typed = dlg.open && dlg.dataset.inc === i.incident_id && $("#note")?.value;   // keep a half-written note when a report arrives
-  openDialog(i.incident_id, h, { docked: true });
+  openPanel(i.incident_id, h, { docked: true });
   dlg.dataset.inc = i.incident_id;
   if (typed && !$("#note").value && typed !== i.analyst_notes?.at(-1)) $("#note").value = typed;
   const q = queue(), at = q.findIndex(x => x.incident_id === i.incident_id);
@@ -613,7 +614,7 @@ function showReport(i) {
 function showSource(id) {
   const s = report && report.sources[id]; if (!s) return;
   const docked = dlg.classList.contains("docked"), title = $("#dlgTitle").textContent, inc = docked && byId(selInc), R = report, y = $("#dlgBody").scrollTop;
-  openDialog(`${id} · ${s.tool}`, "<pre></pre>", { docked, backLabel: docked ? title : "report", back: () => {
+  openPanel(`${id} · ${s.tool}`, "<pre></pre>", { docked, backLabel: docked ? title : "report", back: () => {
     report = R; if (inc) showReport(inc); else showPhotoReport(R);
     $("#dlgBody").scrollTop = y; } });
   // textContent: untrusted data never becomes markup
@@ -649,7 +650,7 @@ function showEvent(id, from) {
       (closest approach + sound travel time). Delay is the sound travel time back-corrected from ADS-B range.</p>`;
   }
   h += `</details>`;
-  openDialog(id, h, { docked: true, backLabel: from ? from.incident_id : "", back: from ? () => from.incident_id === selInc && report ? showReport(from) : openIncident(from.incident_id) : null });
+  openPanel(id, h, { docked: true, backLabel: from ? from.incident_id : "", back: from ? () => from.incident_id === selInc && report ? showReport(from) : openIncident(from.incident_id) : null });
 }
 
 // ------------------------------------------------------------------ time strip: where in the session things happened
@@ -872,7 +873,7 @@ function showPhotoReport(R) {
   for (const [k, s] of Object.entries(R.sources))
     h += `<tr><td>${srcChips([k])}</td><td>${esc(s.tool)}</td><td class="mono">${esc(s.grade)}${s.injection_suspected ? " ⚠" : ""}</td><td class="mono dim">${esc(s.origin)}</td></tr>`;
   h += `</table>`;
-  openDialog(`Photo report · ${R.scene || "scene unknown"}`, h);
+  openPanel(`Photo report · ${R.scene || "scene unknown"}`, h);
   $("#dlgBody").querySelectorAll("[data-src]").forEach(b => b.onclick = () => showSource(b.dataset.src));
 }
 
